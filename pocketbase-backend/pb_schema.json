@@ -1,0 +1,152 @@
+﻿[
+  {
+    "id": "_pb_users_auth_",
+    "name": "users",
+    "type": "auth",
+    "system": false,
+    "schema": [
+      {
+        "system": false,
+        "id": "users_name",
+        "name": "name",
+        "type": "text",
+        "required": true,
+        "presentable": false,
+        "unique": false,
+        "options": {"min": 1, "max": 120, "pattern": ""}
+      },
+      {
+        "system": false,
+        "id": "users_sap",
+        "name": "sap",
+        "type": "text",
+        "required": true,
+        "presentable": true,
+        "unique": true,
+        "options": {"min": 1, "max": 30, "pattern": ""}
+      },
+      {
+        "system": false,
+        "id": "users_role",
+        "name": "role",
+        "type": "select",
+        "required": true,
+        "presentable": false,
+        "unique": false,
+        "options": {"maxSelect": 1, "values": ["admin", "viewer"]}
+      },
+      {
+        "system": false,
+        "id": "users_mustchg",
+        "name": "must_change_password",
+        "type": "bool",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {}
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX idx_users_sap ON users (sap)"
+    ],
+    "listRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || id = @request.auth.id)",
+    "viewRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || id = @request.auth.id)",
+    "createRule": null,
+    "updateRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || id = @request.auth.id)",
+    "deleteRule": "@request.auth.role = 'admin'",
+    "options": {
+      "allowEmailAuth": true,
+      "allowOAuth2Auth": false,
+      "allowUsernameAuth": false,
+      "exceptEmailDomains": null,
+      "manageRule": null,
+      "minPasswordLength": 8,
+      "onlyEmailDomains": null,
+      "onlyVerified": false,
+      "requireEmail": false
+    }
+  },
+  {
+    "id": "pbc_circulars01",
+    "name": "circulars",
+    "type": "base",
+    "system": false,
+    "schema": [
+      {"system": false, "id": "circ_sl", "name": "sl", "type": "number", "required": true, "presentable": false, "unique": false, "options": {"min": null, "max": null, "noDecimal": true}},
+      {"system": false, "id": "circ_subject", "name": "subject", "type": "text", "required": true, "presentable": true, "unique": false, "options": {"min": 1, "max": 500, "pattern": ""}},
+      {"system": false, "id": "circ_date", "name": "date", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 50, "pattern": ""}},
+      {"system": false, "id": "circ_app", "name": "applicability", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 200, "pattern": ""}},
+      {"system": false, "id": "circ_pdf", "name": "pdf", "type": "file", "required": false, "presentable": false, "unique": false, "options": {"mimeTypes": ["application/pdf"], "thumbs": [], "maxSelect": 1, "maxSize": 20971520, "protected": false}}
+    ],
+    "indexes": [],
+    "listRule": "@request.auth.id != ''",
+    "viewRule": "@request.auth.id != ''",
+    "createRule": "@request.auth.role = 'admin'",
+    "updateRule": "@request.auth.role = 'admin'",
+    "deleteRule": "@request.auth.role = 'admin'",
+    "options": {}
+  },
+  {
+    "id": "pbc_documents01",
+    "name": "documents",
+    "type": "base",
+    "system": false,
+    "schema": [
+      {"system": false, "id": "doc_file", "name": "file", "type": "file", "required": true, "presentable": false, "unique": false, "options": {"mimeTypes": [], "thumbs": [], "maxSelect": 1, "maxSize": 52428800, "protected": false}},
+      {"system": false, "id": "doc_upby", "name": "uploaded_by", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 120, "pattern": ""}},
+      {"system": false, "id": "doc_upsap", "name": "uploaded_by_sap", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 30, "pattern": ""}}
+    ],
+    "indexes": [],
+    "listRule": "@request.auth.id != ''",
+    "viewRule": "@request.auth.id != ''",
+    "createRule": "@request.auth.role = 'admin'",
+    "updateRule": "@request.auth.role = 'admin'",
+    "deleteRule": "@request.auth.role = 'admin'",
+    "options": {}
+  },
+  {
+    "id": "pbc_readsign01",
+    "name": "read_signs",
+    "type": "base",
+    "system": false,
+    "schema": [
+      {"system": false, "id": "rs_circ", "name": "circular", "type": "relation", "required": true, "presentable": false, "unique": false, "options": {"collectionId": "pbc_circulars01", "cascadeDelete": true, "minSelect": null, "maxSelect": 1, "displayFields": ["subject"]}},
+      {"system": false, "id": "rs_user", "name": "user", "type": "relation", "required": true, "presentable": false, "unique": false, "options": {"collectionId": "_pb_users_auth_", "cascadeDelete": true, "minSelect": null, "maxSelect": 1, "displayFields": ["name", "sap"]}},
+      {"system": false, "id": "rs_sap", "name": "sap", "type": "text", "required": true, "presentable": false, "unique": false, "options": {"min": 1, "max": 30, "pattern": ""}},
+      {"system": false, "id": "rs_name", "name": "name", "type": "text", "required": true, "presentable": false, "unique": false, "options": {"min": 1, "max": 120, "pattern": ""}},
+      {"system": false, "id": "rs_email", "name": "email", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 200, "pattern": ""}},
+      {"system": false, "id": "rs_at", "name": "viewed_at", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 50, "pattern": ""}}
+    ],
+    "indexes": [
+      "CREATE INDEX idx_rs_circular ON read_signs (circular)",
+      "CREATE INDEX idx_rs_sap ON read_signs (sap)"
+    ],
+    "listRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || user = @request.auth.id)",
+    "viewRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || user = @request.auth.id)",
+    "createRule": "@request.auth.id != '' && @request.auth.role = 'viewer' && user = @request.auth.id",
+    "updateRule": "@request.auth.id != '' && @request.auth.role = 'viewer' && user = @request.auth.id",
+    "deleteRule": "@request.auth.role = 'admin'",
+    "options": {}
+  },
+  {
+    "id": "pbc_queries001",
+    "name": "queries",
+    "type": "base",
+    "system": false,
+    "schema": [
+      {"system": false, "id": "q_subject", "name": "subject", "type": "text", "required": true, "presentable": true, "unique": false, "options": {"min": 1, "max": 300, "pattern": ""}},
+      {"system": false, "id": "q_message", "name": "message", "type": "text", "required": true, "presentable": false, "unique": false, "options": {"min": 1, "max": 5000, "pattern": ""}},
+      {"system": false, "id": "q_user", "name": "user", "type": "relation", "required": true, "presentable": false, "unique": false, "options": {"collectionId": "_pb_users_auth_", "cascadeDelete": false, "minSelect": null, "maxSelect": 1, "displayFields": ["name", "sap"]}},
+      {"system": false, "id": "q_sap", "name": "sap", "type": "text", "required": true, "presentable": false, "unique": false, "options": {"min": 1, "max": 30, "pattern": ""}},
+      {"system": false, "id": "q_name", "name": "name", "type": "text", "required": true, "presentable": false, "unique": false, "options": {"min": 1, "max": 120, "pattern": ""}},
+      {"system": false, "id": "q_email", "name": "email", "type": "text", "required": false, "presentable": false, "unique": false, "options": {"min": null, "max": 200, "pattern": ""}}
+    ],
+    "indexes": [],
+    "listRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || user = @request.auth.id)",
+    "viewRule": "@request.auth.id != '' && (@request.auth.role = 'admin' || user = @request.auth.id)",
+    "createRule": "@request.auth.id != '' && @request.auth.role = 'viewer' && user = @request.auth.id",
+    "updateRule": null,
+    "deleteRule": "@request.auth.role = 'admin'",
+    "options": {}
+  }
+]
