@@ -1,15 +1,21 @@
 # Compliance Monitoring - WB, AIESL, Delhi
 
-This repo has two parts:
+Frontend: **GitHub Pages**  
+Backend: **Google Apps Script + Google Sheets + Google Drive**
 
-## 1) Frontend (GitHub Pages)
-- `index.html` - PocketBase-backed SPA.
-- Live: https://govindai123.github.io/compliance-monitoring/
-- Configure backend URL: `https://govindai123.github.io/compliance-monitoring/?pb=https://YOUR-POCKETBASE-URL`
+## Live frontend
+https://govindai123.github.io/compliance-monitoring/
 
-## 2) Backend (PocketBase)
-- Folder: `pocketbase-backend/`
-- Contains migration, schema, and setup instructions.
-- Run PocketBase, apply migration, create users/circulars, then point frontend to it.
+## Connect backend
+Deploy the Apps Script from `gas-backend/`, then open:
+```text
+https://govindai123.github.io/compliance-monitoring/?api=YOUR_WEB_APP_EXEC_URL
+```
 
-See `pocketbase-backend/README.md` for full setup.
+## Backend setup
+See [`gas-backend/README.md`](gas-backend/README.md).
+
+## Notes
+- Google Sheets stores app data.
+- Google Drive stores uploaded/circular files.
+- Apps Script handles auth, CRUD, read-and-sign, queries, and reminder emails.
