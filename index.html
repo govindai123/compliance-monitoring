@@ -168,19 +168,22 @@ async function entered(){
   $('uploadCard').classList.toggle('hide', current.role!=='admin');
   $('queryFormCard').classList.toggle('hide', current.role!=='viewer');
   $('welcome').textContent='Welcome, '+current.name;
-  await refreshAll(); show('dashboard');
+  $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait while latest data is being loaded.</span>';
+  show('dashboard');
+  await refreshAll();
 }
 
 async function refreshAll(){
+  $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait while latest data is being loaded.</span>';
   try {
     const [d,c,docs,qs] = await Promise.all([api('dashboard'), api('listCirculars'), api('listDocuments'), api('listQueries')]);
     $('sCirc').textContent=d.stats.circulars; $('sDocs').textContent=d.stats.documents; $('sQueries').textContent=d.stats.queries; $('sUnread').textContent=d.stats.unread; $('sViewers').textContent=d.stats.viewers||0;
     circulars=c.items; documents=docs.items; queries=qs.items;
-    $('status').textContent = 'Connected to Google Apps Script backend.';
     renderCirculars(); renderDocs(); renderQueries(); renderDashboardCirculars(d.circularStats||[]);
     $('dashViewerTotal').textContent = (d.stats.viewers||0) + ' viewers';
+    $('status').innerHTML = '<span class="hint ok">✅ Updated. Latest data loaded.</span>';
     if(current.role==='admin') loadReminder();
-  } catch(e){ $('status').innerHTML = `<span style="color:#b91c1c">${esc(e.message)}</span>`; }
+  } catch(e){ $('status').innerHTML = `<span class="hint err">Update failed: ${esc(e.message)}</span>`; }
 }
 
 function show(screen, circularId){
