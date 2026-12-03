@@ -327,7 +327,101 @@ function logout_(body) { return {ok:true}; }
 function me_(body) { return withAuth_(body, auth => ({ok:true, user:userPublic_(auth.user)})); }
 function changePassword_(body) { return withAuth_(body, auth => { const np=String(body.new_password||''), cp=String(body.confirm_password||''); if(np.length<8) return {ok:false,error:'Password must be at least 8 characters.'}; if(np!==cp) return {ok:false,error:'Passwords do not match.'}; if(np===CONFIG.INITIAL_PASSWORD) return {ok:false,error:'Choose a different password.'}; const stored=matchStored_(auth.user, rows_(SHEETS.USERS)); if(!stored) return {ok:false,error:'User record not found. Run ?action=syncUsers once.'}; const salt=makeSalt_(); updateRow_(SHEETS.USERS, stored._row, {password_hash:hash_(np,salt), salt, must_change_password:false, changed_at:nowStr_()}); return {ok:true}; }); }
 function dashboard_(auth) { const user=userPublic_(auth.user); const circulars=rows_(SHEETS.CIRCULARS), docs=rows_(SHEETS.DOCUMENTS), queries=rows_(SHEETS.QUERIES), reads=rows_(SHEETS.READ); const myQueries=user.role==='admin'?queries:queries.filter(q=>String(q.sap)===user.sap); const myReads=reads.filter(r=>String(r.sap)===user.sap); return {ok:true, stats:{circulars:circulars.length, documents:docs.length, queries:myQueries.length, unread:user.role==='viewer'?Math.max(0,circulars.length-new Set(myReads.map(r=>String(r.circular_id))).size):0}}; }
-function listCirculars_(auth) { const user=userPublic_(auth.user); const reads=rows_(SHEETS.READ); const items=rows_(SHEETS.CIRCULARS).sort((a,b)=>Number(a.sl)-Number(b.sl)).map(c=>{ const cReads=reads.filter(r=>String(r.circular_id)===String(c.id)); return {id:String(c.id),sl:c.sl,subject:c.subject,date:c.date,applicability:c.applicability,pdf_url:c.pdf_url||'',pdf_name:c.pdf_name||'',pdf_file_id:c.pdf_file_id||'',read_count:cReads.length,read_by_me:cReads.some(r=>String(r.sap)===user.sap)}; }); return {ok:true,items}; }
+function normDriveName_(s) {
+  return String(s || '')
+    .replace(/\.pdf$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+function driveWords_(s) { return normDriveName_(s).split(' ').filter(Boolean); }
+function findTechCircularFolder_() {
+  try {
+    const parent = DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID);
+    const direct = parent.getFoldersByName('Tech Circular');
+    if (direct.hasNext()) return direct.next();
+    const subs = parent.getFolders();
+    while (subs.hasNext()) {
+      const f = subs.next();
+      if (normDriveName_(f.getName()) === 'tech circular') return f;
+    }
+  } catch (e) {}
+  const globalFolders = DriveApp.getFoldersByName('Tech Circular');
+  if (globalFolders.hasNext()) return globalFolders.next();
+  return null;
+}
+function findCircularPdfInFolder_(folder, circular) {
+  if (!folder) return null;
+  const subject = normDriveName_(circular.subject);
+  const subjectWords = driveWords_(circular.subject);
+  const files = folder.getFiles();
+  let best = null;
+  let bestScore = 0;
+  while (files.hasNext()) {
+    const f = files.next();
+    if (String(f.getMimeType() || '').toLowerCase() !== 'application/pdf') continue;
+    const name = normDriveName_(f.getName());
+    const nameWords = driveWords_(f.getName());
+    const sl = String(circular.sl || '').replace(/\.0$/, '').trim();
+    let score = 0;
+    if (name && name === subject) score = 100;
+    else if (sl && (name === sl || name === 'tech circular ' + sl || name === 'circular ' + sl)) score = 95;
+    else if (name && subject && (name.indexOf(subject) >= 0 || subject.indexOf(name) >= 0)) score = 85;
+    else {
+      const seen = {};
+      nameWords.forEach(w => seen[w] = true);
+      let common = 0;
+      subjectWords.forEach(w => { if (seen[w]) common++; });
+      const overlap = subjectWords.length ? common / subjectWords.length : 0;
+      if (overlap >= 0.75) score = 60 + overlap * 25;
+    }
+    if (score > bestScore) { bestScore = score; best = f; }
+  }
+  if (!best || bestScore < 60) return null;
+  try { best.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  return best;
+}
+function driveViewUrl_(id) { return 'https://drive.google.com/file/d/' + id + '/view'; }
+function drivePreviewUrl_(id) { return 'https://drive.google.com/file/d/' + id + '/preview'; }
+
+function listCirculars_(auth) {
+  const user = userPublic_(auth.user);
+  const reads = rows_(SHEETS.READ);
+  const folder = findTechCircularFolder_();
+  const items = rows_(SHEETS.CIRCULARS).sort((a,b)=>Number(a.sl)-Number(b.sl)).map(c => {
+    const cReads = reads.filter(r => String(r.circular_id) === String(c.id));
+    let pdfFileId = String(c.pdf_file_id || '');
+    let pdfName = String(c.pdf_name || '');
+    let pdfUrl = String(c.pdf_url || '');
+    const file = findCircularPdfInFolder_(folder, c);
+    if (file) {
+      pdfFileId = file.getId();
+      pdfName = file.getName();
+      pdfUrl = driveViewUrl_(pdfFileId);
+      if (String(c.pdf_file_id || '') !== pdfFileId || String(c.pdf_name || '') !== pdfName || String(c.pdf_url || '') !== pdfUrl) {
+        updateRow_(SHEETS.CIRCULARS, c._row, { pdf_file_id: pdfFileId, pdf_name: pdfName, pdf_url: pdfUrl });
+      }
+    } else if (pdfFileId && !pdfUrl) {
+      pdfUrl = driveViewUrl_(pdfFileId);
+    }
+    const previewUrl = pdfFileId ? drivePreviewUrl_(pdfFileId) : (pdfUrl ? pdfUrl.replace('/view', '/preview') : '');
+    return {
+      id: String(c.id),
+      sl: c.sl,
+      subject: c.subject,
+      date: c.date,
+      applicability: c.applicability,
+      pdf_url: pdfUrl,
+      pdf_preview_url: previewUrl,
+      pdf_name: pdfName,
+      pdf_file_id: pdfFileId,
+      read_count: cReads.length,
+      read_by_me: cReads.some(r => String(r.sap) === user.sap)
+    };
+  });
+  return { ok: true, items: items };
+}
 function markRead_(auth, body) { const user=userPublic_(auth.user); const circular=rows_(SHEETS.CIRCULARS).find(c=>String(c.id)===String(body.circular_id||'')); if(!circular) return {ok:false,error:'Circular not found.'}; const existing=rows_(SHEETS.READ).find(r=>String(r.circular_id)===String(circular.id)&&String(r.sap)===user.sap); const payload={circular_id:String(circular.id),subject:circular.subject,sap:user.sap,name:user.name,email:user.email,viewed_at:nowStr_()}; if(existing) updateRow_(SHEETS.READ, existing._row, payload); else append_(SHEETS.READ,{id:Utilities.getUuid(),...payload}); return {ok:true}; }
 function listDocuments_(auth) { return {ok:true, items: rows_(SHEETS.DOCUMENTS).reverse().map(d=>({id:String(d.id),name:d.name,file_url:d.file_url,uploaded_by:d.uploaded_by,uploaded_at:d.uploaded_at,size:d.size}))}; }
 function uploadDocument_(auth, body) { if(!body.file_name||!body.file_base64) return {ok:false,error:'Missing file data.'}; const file=DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID).createFile(Utilities.newBlob(Utilities.base64Decode(body.file_base64), body.mime_type||MimeType.PDF, body.file_name)); try{file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);}catch(e){} const rec={id:Utilities.getUuid(),file_id:file.getId(),name:file.getName(),mime_type:file.getMimeType(),size:file.getSize(),uploaded_by:auth.user.name,uploaded_by_sap:String(auth.user.sap),uploaded_at:nowStr_(),file_url:file.getUrl()}; append_(SHEETS.DOCUMENTS,rec); return {ok:true,item:rec}; }
