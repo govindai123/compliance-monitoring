@@ -6,6 +6,7 @@
 const CONFIG = {
   SPREADSHEET_ID: '1tcQmhgu-7wp382GceBwwNB1pO_qm2OlC-1UupnGVyZs',
   DRIVE_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
+  TECH_CIRCULAR_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
   APP_NAME: 'Compliance Monitoring',
   ORG: 'WB, AIESL, Delhi',
   INITIAL_PASSWORD: 'Test123',
@@ -51,6 +52,9 @@ function dispatch_(action, params, body) {
     case 'changePassword': return changePassword_(body);
     case 'dashboard': return withAuth_(body, dashboard_);
     case 'listCirculars': return withAuth_(body, listCirculars_);
+    case 'circularViewers': return withAuth_(body, circularViewers_, ['admin']);
+    case 'downloadViewers': return withAuth_(body, downloadViewers_, ['admin']);
+    case 'saveViewersReport': return withAuth_(body, saveViewersReportAction_, ['admin']);
     case 'markRead': return withAuth_(body, markRead_, ['viewer']);
     case 'listDocuments': return withAuth_(body, listDocuments_);
     case 'uploadDocument': return withAuth_(body, uploadDocument_, ['admin']);
@@ -326,7 +330,44 @@ function login_(body) {
 function logout_(body) { return {ok:true}; }
 function me_(body) { return withAuth_(body, auth => ({ok:true, user:userPublic_(auth.user)})); }
 function changePassword_(body) { return withAuth_(body, auth => { const np=String(body.new_password||''), cp=String(body.confirm_password||''); if(np.length<8) return {ok:false,error:'Password must be at least 8 characters.'}; if(np!==cp) return {ok:false,error:'Passwords do not match.'}; if(np===CONFIG.INITIAL_PASSWORD) return {ok:false,error:'Choose a different password.'}; const stored=matchStored_(auth.user, rows_(SHEETS.USERS)); if(!stored) return {ok:false,error:'User record not found. Run ?action=syncUsers once.'}; const salt=makeSalt_(); updateRow_(SHEETS.USERS, stored._row, {password_hash:hash_(np,salt), salt, must_change_password:false, changed_at:nowStr_()}); return {ok:true}; }); }
-function dashboard_(auth) { const user=userPublic_(auth.user); const circulars=rows_(SHEETS.CIRCULARS), docs=rows_(SHEETS.DOCUMENTS), queries=rows_(SHEETS.QUERIES), reads=rows_(SHEETS.READ); const myQueries=user.role==='admin'?queries:queries.filter(q=>String(q.sap)===user.sap); const myReads=reads.filter(r=>String(r.sap)===user.sap); return {ok:true, stats:{circulars:circulars.length, documents:docs.length, queries:myQueries.length, unread:user.role==='viewer'?Math.max(0,circulars.length-new Set(myReads.map(r=>String(r.circular_id))).size):0}}; }
+function dashboard_(auth) {
+  const user = userPublic_(auth.user);
+  const circulars = rows_(SHEETS.CIRCULARS).sort((a,b) => Number(a.sl) - Number(b.sl));
+  const docs = rows_(SHEETS.DOCUMENTS);
+  const queries = rows_(SHEETS.QUERIES);
+  const reads = rows_(SHEETS.READ);
+  const viewers = allUsers_().filter(u => String(u.role).toLowerCase() === 'viewer');
+  const viewerSaps = {};
+  viewers.forEach(v => viewerSaps[String(v.sap)] = true);
+  const circularStats = circulars.map(c => {
+    const unique = {};
+    reads.filter(r => String(r.circular_id) === String(c.id) && viewerSaps[String(r.sap)]).forEach(r => unique[String(r.sap)] = true);
+    const viewed = Object.keys(unique).length;
+    return {
+      id: String(c.id),
+      sl: c.sl,
+      subject: c.subject,
+      viewed: viewed,
+      total: viewers.length,
+      pending: Math.max(0, viewers.length - viewed)
+    };
+  });
+  const myQueries = user.role === 'admin' ? queries : queries.filter(q => String(q.sap) === user.sap);
+  const myReads = reads.filter(r => String(r.sap) === user.sap);
+  const totalViewed = circularStats.reduce((sum, c) => sum + c.viewed, 0);
+  return {
+    ok: true,
+    stats: {
+      circulars: circulars.length,
+      documents: docs.length,
+      queries: myQueries.length,
+      unread: user.role === 'viewer' ? Math.max(0, circulars.length - new Set(myReads.map(r => String(r.circular_id))).size) : 0,
+      viewers: viewers.length,
+      total_viewed: totalViewed
+    },
+    circularStats: circularStats
+  };
+}
 function normDriveName_(s) {
   return String(s || '')
     .replace(/\.pdf$/i, '')
@@ -337,6 +378,8 @@ function normDriveName_(s) {
 }
 function driveWords_(s) { return normDriveName_(s).split(' ').filter(Boolean); }
 function findTechCircularFolder_() {
+  const configuredId = CONFIG.TECH_CIRCULAR_FOLDER_ID || CONFIG.DRIVE_FOLDER_ID;
+  try { return DriveApp.getFolderById(configuredId); } catch (e) {}
   try {
     const parent = DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID);
     const direct = parent.getFoldersByName('Tech Circular');
@@ -351,22 +394,37 @@ function findTechCircularFolder_() {
   if (globalFolders.hasNext()) return globalFolders.next();
   return null;
 }
+function collectPdfFiles_(folder, depth) {
+  const out = [];
+  if (!folder) return out;
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const f = files.next();
+    if (String(f.getMimeType() || '').toLowerCase() === 'application/pdf') out.push(f);
+  }
+  if (depth > 0) {
+    const subs = folder.getFolders();
+    while (subs.hasNext()) {
+      out.push.apply(out, collectPdfFiles_(subs.next(), depth - 1));
+    }
+  }
+  return out;
+}
 function findCircularPdfInFolder_(folder, circular) {
   if (!folder) return null;
   const subject = normDriveName_(circular.subject);
   const subjectWords = driveWords_(circular.subject);
-  const files = folder.getFiles();
+  const sl = String(circular.sl || '').replace(/\.0$/, '').trim();
+  const files = collectPdfFiles_(folder, 2);
   let best = null;
   let bestScore = 0;
-  while (files.hasNext()) {
-    const f = files.next();
-    if (String(f.getMimeType() || '').toLowerCase() !== 'application/pdf') continue;
+  files.forEach(f => {
     const name = normDriveName_(f.getName());
     const nameWords = driveWords_(f.getName());
-    const sl = String(circular.sl || '').replace(/\.0$/, '').trim();
     let score = 0;
     if (name && name === subject) score = 100;
-    else if (sl && (name === sl || name === 'tech circular ' + sl || name === 'circular ' + sl)) score = 95;
+    else if (sl && (name === sl || name === 'tech circular ' + sl || name === 'circular ' + sl || name === '0' + sl)) score = 95;
+    else if (sl && (name.indexOf(sl + ' ') === 0 || name.indexOf('tech circular ' + sl + ' ') === 0 || name.indexOf('circular ' + sl + ' ') === 0)) score = 92;
     else if (name && subject && (name.indexOf(subject) >= 0 || subject.indexOf(name) >= 0)) score = 85;
     else {
       const seen = {};
@@ -377,7 +435,7 @@ function findCircularPdfInFolder_(folder, circular) {
       if (overlap >= 0.75) score = 60 + overlap * 25;
     }
     if (score > bestScore) { bestScore = score; best = f; }
-  }
+  });
   if (!best || bestScore < 60) return null;
   try { best.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
   return best;
@@ -422,7 +480,144 @@ function listCirculars_(auth) {
   });
   return { ok: true, items: items };
 }
-function markRead_(auth, body) { const user=userPublic_(auth.user); const circular=rows_(SHEETS.CIRCULARS).find(c=>String(c.id)===String(body.circular_id||'')); if(!circular) return {ok:false,error:'Circular not found.'}; const existing=rows_(SHEETS.READ).find(r=>String(r.circular_id)===String(circular.id)&&String(r.sap)===user.sap); const payload={circular_id:String(circular.id),subject:circular.subject,sap:user.sap,name:user.name,email:user.email,viewed_at:nowStr_()}; if(existing) updateRow_(SHEETS.READ, existing._row, payload); else append_(SHEETS.READ,{id:Utilities.getUuid(),...payload}); return {ok:true}; }
+function findCircularById_(id) {
+  return rows_(SHEETS.CIRCULARS).find(c => String(c.id) === String(id || '')) || null;
+}
+
+function circularViewerData_(circular) {
+  const map = {};
+  allUsers_().filter(u => String(u.role).toLowerCase() === 'viewer').forEach(v => {
+    map[String(v.sap)] = { sap: String(v.sap), name: v.name || '', email: v.email || '', read: false, viewed_at: '' };
+  });
+  rows_(SHEETS.READ).filter(r => String(r.circular_id) === String(circular.id)).forEach(r => {
+    const sap = String(r.sap || '').trim();
+    if (!sap) return;
+    if (!map[sap]) map[sap] = { sap: sap, name: r.name || '', email: r.email || '', read: true, viewed_at: String(r.viewed_at || '') };
+    else { map[sap].read = true; map[sap].viewed_at = String(r.viewed_at || ''); }
+  });
+  const rows = Object.keys(map).map(k => map[k]).sort((a,b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const viewed = rows.filter(r => r.read);
+  return {
+    rows: rows,
+    viewed: viewed,
+    pending: rows.filter(r => !r.read),
+    total: rows.length,
+    viewed_count: viewed.length,
+    pending_count: rows.length - viewed.length
+  };
+}
+
+function circularViewers_(auth, body) {
+  const circulars = rows_(SHEETS.CIRCULARS).sort((a,b) => Number(a.sl) - Number(b.sl));
+  if (!circulars.length) return { ok:true, circulars:[], selected:null, rows:[], viewed:[], pending:[], total:0, viewed_count:0, pending_count:0 };
+  const selected = circulars.find(c => String(c.id) === String(body.circular_id || '')) || circulars[0];
+  const data = circularViewerData_(selected);
+  return {
+    ok: true,
+    circulars: circulars.map(c => ({ id: String(c.id), sl: c.sl, subject: c.subject })),
+    selected: { id: String(selected.id), sl: selected.sl, subject: selected.subject, date: selected.date, applicability: selected.applicability },
+    rows: data.rows,
+    viewed: data.viewed,
+    pending: data.pending,
+    total: data.total,
+    viewed_count: data.viewed_count,
+    pending_count: data.pending_count
+  };
+}
+
+function csvCell_(v) { return '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"'; }
+function safeFileName_(s) { return String(s || 'Tech Circular').replace(/[\\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().substring(0, 120); }
+function dateStamp_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Kolkata', 'yyyyMMdd-HHmm'); }
+
+function downloadViewers_(auth, body) {
+  const circular = findCircularById_(body.circular_id);
+  if (!circular) return { ok:false, error:'Circular not found.' };
+  const data = circularViewerData_(circular);
+  const lines = [['SAP No.','Name','Email ID','Status','Viewed On']]
+    .concat(data.rows.map(r => [r.sap, r.name, r.email, r.read ? 'Viewed' : 'Pending', r.viewed_at]))
+    .map(row => row.map(csvCell_).join(','))
+    .join('\r\n');
+  return {
+    ok: true,
+    filename: 'Viewers - ' + safeFileName_(circular.subject) + ' - ' + dateStamp_() + '.csv',
+    csv: '\uFEFF' + lines
+  };
+}
+
+function safeSheetName_(s) {
+  const n = String(s || 'Circular').replace(/[\\\/\?\*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 90);
+  return n || 'Circular';
+}
+
+function getOrCreateViewersReport_(folder) {
+  const files = folder.getFilesByName('Tech Circular Viewer Report');
+  while (files.hasNext()) {
+    const f = files.next();
+    if (String(f.getMimeType()) === 'application/vnd.google-apps.spreadsheet') return f;
+  }
+  return folder.create('Tech Circular Viewer Report', MimeType.GOOGLE_SHEETS);
+}
+
+function updateViewersSummary_(ss, circular, data) {
+  let sheet = ss.getSheetByName('Summary');
+  if (!sheet) {
+    sheet = ss.insertSheet('Summary');
+    sheet.getRange(1,1,1,7).setValues([['Circular ID','SL','Subject','Total Viewers','Viewed','Pending','Updated On']]).setFontWeight('bold');
+  }
+  const last = sheet.getLastRow();
+  let rowNum = 0;
+  if (last > 1) {
+    const ids = sheet.getRange(2,1,last-1,1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(circular.id)) { rowNum = i + 2; break; }
+    }
+  }
+  const row = [String(circular.id), circular.sl, circular.subject, data.total, data.viewed_count, data.pending_count, nowStr_()];
+  if (rowNum) sheet.getRange(rowNum,1,1,row.length).setValues([row]);
+  else sheet.appendRow(row);
+  sheet.autoResizeColumns(1, 7);
+}
+
+function saveViewersReportToDrive_(circular) {
+  const folder = findTechCircularFolder_();
+  if (!folder) return { ok:false, error:'Tech Circular folder not found.' };
+  const file = getOrCreateViewersReport_(folder);
+  const ss = SpreadsheetApp.openById(file.getId());
+  const data = circularViewerData_(circular);
+  const tabName = safeSheetName_(circular.subject);
+  let sheet = ss.getSheetByName(tabName);
+  if (!sheet) sheet = ss.insertSheet(tabName);
+  sheet.clear();
+  sheet.getRange(1,1).setValue('Tech Circular: ' + circular.subject).setFontWeight('bold');
+  sheet.getRange(2,1).setValue('Updated as on: ' + nowStr_());
+  const headers = ['SAP No.','Name','Email ID','Status','Viewed On'];
+  sheet.getRange(4,1,1,headers.length).setValues([headers]).setFontWeight('bold');
+  if (data.rows.length) {
+    const values = data.rows.map(r => [r.sap, r.name, r.email, r.read ? 'Viewed' : 'Pending', r.viewed_at]);
+    sheet.getRange(5,1,values.length,headers.length).setValues(values);
+  }
+  sheet.autoResizeColumns(1, headers.length);
+  updateViewersSummary_(ss, circular, data);
+  return { ok:true, message:'Viewer report saved to Google Drive.', file_id:file.getId(), file_url:file.getUrl() };
+}
+
+function saveViewersReportAction_(auth, body) {
+  const circular = findCircularById_(body.circular_id);
+  if (!circular) return { ok:false, error:'Circular not found.' };
+  return saveViewersReportToDrive_(circular);
+}
+
+function markRead_(auth, body) {
+  const user = userPublic_(auth.user);
+  const circular = findCircularById_(body.circular_id);
+  if (!circular) return { ok:false, error:'Circular not found.' };
+  const existing = rows_(SHEETS.READ).find(r => String(r.circular_id) === String(circular.id) && String(r.sap) === user.sap);
+  const payload = { circular_id:String(circular.id), subject:circular.subject, sap:user.sap, name:user.name, email:user.email, viewed_at:nowStr_() };
+  if (existing) updateRow_(SHEETS.READ, existing._row, payload);
+  else append_(SHEETS.READ, { id:Utilities.getUuid(), ...payload });
+  try { saveViewersReportToDrive_(circular); } catch (e) {}
+  return { ok:true };
+}
 function listDocuments_(auth) { return {ok:true, items: rows_(SHEETS.DOCUMENTS).reverse().map(d=>({id:String(d.id),name:d.name,file_url:d.file_url,uploaded_by:d.uploaded_by,uploaded_at:d.uploaded_at,size:d.size}))}; }
 function uploadDocument_(auth, body) { if(!body.file_name||!body.file_base64) return {ok:false,error:'Missing file data.'}; const file=DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID).createFile(Utilities.newBlob(Utilities.base64Decode(body.file_base64), body.mime_type||MimeType.PDF, body.file_name)); try{file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);}catch(e){} const rec={id:Utilities.getUuid(),file_id:file.getId(),name:file.getName(),mime_type:file.getMimeType(),size:file.getSize(),uploaded_by:auth.user.name,uploaded_by_sap:String(auth.user.sap),uploaded_at:nowStr_(),file_url:file.getUrl()}; append_(SHEETS.DOCUMENTS,rec); return {ok:true,item:rec}; }
 function deleteDocument_(auth, body) { const target=rows_(SHEETS.DOCUMENTS).find(d=>String(d.id)===String(body.id||'')); if(!target) return {ok:false,error:'File not found.'}; try{ if(target.file_id) DriveApp.getFileById(String(target.file_id)).setTrashed(true);}catch(e){} sh_(SHEETS.DOCUMENTS).deleteRow(target._row); return {ok:true}; }
