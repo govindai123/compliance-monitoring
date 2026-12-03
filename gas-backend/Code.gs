@@ -4,8 +4,8 @@
  */
 
 const CONFIG = {
-  SPREADSHEET_ID: 'PUT_SPREADSHEET_ID_HERE',
-  DRIVE_FOLDER_ID: 'PUT_DRIVE_FOLDER_ID_HERE',
+  SPREADSHEET_ID: '1tcQmhgu-7wp382GceBwwNB1pO_qm2OlC-1UupnGVyZs',
+  DRIVE_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
   APP_NAME: 'Compliance Monitoring',
   ORG: 'WB, AIESL, Delhi',
   INITIAL_PASSWORD: 'Test123',
@@ -20,6 +20,7 @@ const SHEETS = {
   SESSIONS: 'Sessions',
 };
 
+// Required web app entry points
 function doGet(e) { return handleRequest_(e); }
 function doPost(e) { return handleRequest_(e); }
 
@@ -42,6 +43,8 @@ function dispatch_(action, params, body) {
   switch (action) {
     case 'ping': return { ok: true, app: CONFIG.APP_NAME, now: new Date().toISOString() };
     case 'setup': return setup_();
+    case 'syncUsers': return syncUsers_();
+    case 'refreshUsers': return syncUsers_();
     case 'login': return login_(body);
     case 'logout': return logout_(body);
     case 'me': return me_(body);
@@ -61,12 +64,15 @@ function dispatch_(action, params, body) {
 }
 
 function json_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
 function ss_() { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID); }
-function sh_(name) { return ss_().getSheetByName(name); }
+function sh_(name) {
+  const s = ss_().getSheetByName(name);
+  if (!s) throw new Error('Sheet tab "' + name + '" not found. Run setup in Apps Script or open ?action=setup once.');
+  return s;
+}
 function rows_(name) {
   const sheet = sh_(name);
   const values = sheet.getDataRange().getValues();
@@ -90,17 +96,127 @@ function updateRow_(name, rowNum, obj) {
   headers.forEach((h, i) => { if (obj[h] !== undefined) sheet.getRange(rowNum, i+1).setValue(obj[h]); });
 }
 function nowStr_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Kolkata', 'dd-MM-yyyy HH:mm:ss'); }
-
 function hash_(text, salt) {
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + text, Utilities.Charset.UTF_8);
   return bytes.map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join('');
 }
 function makeSalt_() { return Utilities.getUuid().replace(/-/g,''); }
 function token_() { return Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,''); }
+function userPublic_(u) { return { sap: String(u.sap), name: u.name, email: u.email || '', role: String(u.role||'').toLowerCase(), must_change_password: String(u.must_change_password) === 'true' || u.must_change_password === true }; }
 
-function userPublic_(u) {
-  return { sap: String(u.sap), name: u.name, email: u.email || '', role: String(u.role||'').toLowerCase(), must_change_password: String(u.must_change_password) === 'true' || u.must_change_password === true };
+/* ---------- Users are read from the Google Sheet, not hardcoded ---------- */
+
+function cleanSap_(v) {
+  let s = String(v === null || v === undefined ? '' : v).trim();
+  if (/^\d+\.0$/.test(s)) s = s.slice(0, -2);
+  s = s.replace(/\s+/g, '');
+  return s;
 }
+function normHeader_(h) { return String(h || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function normText_(v) { return String(v === null || v === undefined ? '' : v).trim().toLowerCase(); }
+
+function findMasterSheet_() {
+  const ss = ss_();
+  const preferred = ['Master User', 'Master Users', 'Master Index', 'User Master', 'Users Master', 'Master'];
+  for (let i = 0; i < preferred.length; i++) {
+    const s = ss.getSheetByName(preferred[i]);
+    if (s) return s;
+  }
+  const sheets = ss.getSheets();
+  for (let i = 0; i < sheets.length; i++) {
+    const s = sheets[i];
+    if (s.getName() === SHEETS.USERS || s.getLastRow() < 1) continue;
+    const headers = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].map(String).map(normHeader_);
+    if (headers.some(h => h.indexOf('sap') >= 0) && headers.some(h => h.indexOf('name') >= 0)) return s;
+  }
+  return null;
+}
+
+function masterUsers_() {
+  const sheet = findMasterSheet_();
+  if (!sheet) return { sheet: null, users: [] };
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return { sheet: sheet, users: [] };
+  const headers = values[0].map(String).map(normHeader_);
+  const col = {};
+  headers.forEach((h, i) => {
+    if (h.indexOf('sap') >= 0 && col.sap === undefined) col.sap = i;
+    else if (h.indexOf('email') >= 0 && col.email === undefined) col.email = i;
+    else if (h.indexOf('name') >= 0 && col.name === undefined) col.name = i;
+    else if (h.indexOf('role') >= 0 && col.role === undefined) col.role = i;
+  });
+  if (col.sap === undefined) return { sheet: sheet, users: [] };
+  const users = [];
+  values.slice(1).forEach(r => {
+    const sap = cleanSap_(r[col.sap]);
+    if (!sap) return;
+    const name = col.name === undefined ? '' : String(r[col.name] || '').trim();
+    const email = col.email === undefined ? '' : String(r[col.email] || '').trim();
+    let role = col.role === undefined ? '' : String(r[col.role] || '').trim().toLowerCase();
+    if (role.indexOf('admin') >= 0) role = 'admin';
+    else if (role.indexOf('view') >= 0) role = 'viewer';
+    else role = 'viewer';
+    users.push({ sap: sap, name: name, email: email, role: role });
+  });
+  return { sheet: sheet, users: users };
+}
+
+function syncUsers_() {
+  const master = masterUsers_();
+  if (!master.sheet) {
+    return { ok: false, error: 'Master user sheet not found. Add a tab named "Master User" with SAP no., Name, Email id and Role columns.' };
+  }
+  if (!master.users.length) {
+    return { ok: false, error: 'No users found in "' + master.sheet.getName() + '". Check its SAP no. column.' };
+  }
+
+  const existing = rows_(SHEETS.USERS);
+  const bySap = {}, byEmail = {}, byName = {};
+  existing.forEach(u => {
+    bySap[String(u.sap)] = u;
+    if (u.email) byEmail[normText_(u.email)] = u;
+    if (u.name) byName[normText_(u.name)] = u;
+  });
+
+  const keep = [];
+  const seen = {};
+  master.users.forEach(m => {
+    const prev = bySap[m.sap] || (m.email && byEmail[normText_(m.email)]) || (m.name && byName[normText_(m.name)]);
+    const salt = prev ? String(prev.salt || makeSalt_()) : makeSalt_();
+    const passwordHash = prev ? String(prev.password_hash || hash_(CONFIG.INITIAL_PASSWORD, salt)) : hash_(CONFIG.INITIAL_PASSWORD, salt);
+    const mustChange = prev ? (prev.must_change_password === true || String(prev.must_change_password) === 'true') : true;
+    keep.push({
+      sap: m.sap,
+      name: m.name || (prev ? prev.name : ''),
+      email: m.email || (prev ? prev.email : ''),
+      role: m.role,
+      password_hash: passwordHash,
+      salt: salt,
+      must_change_password: mustChange,
+      created_at: prev ? prev.created_at : nowStr_(),
+      changed_at: prev ? prev.changed_at : ''
+    });
+    seen[m.sap] = true;
+  });
+
+  const added = keep.filter(u => !bySap[u.sap]).length;
+  const removed = existing.filter(u => !seen[String(u.sap)]).length;
+  const sheet = sh_(SHEETS.USERS);
+  if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).clearContent();
+  keep.forEach(u => append_(SHEETS.USERS, u));
+
+  return {
+    ok: true,
+    synced: true,
+    source: master.sheet.getName(),
+    total: keep.length,
+    added: added,
+    updated: keep.length - added,
+    removed: removed
+  };
+}
+
+/* ---------- Setup / seed ---------- */
 
 function setup_() {
   const ss = ss_();
@@ -120,221 +236,43 @@ function setup_() {
   ensure(SHEETS.QUERIES, ['id','sap','name','email','subject','message','posted_at']);
   ensure(SHEETS.SESSIONS, ['token','sap','created_at','expires_at']);
 
-  seedUsers_();
   seedCirculars_();
-  return { ok: true, message: 'Setup complete. Check sheets and replace CONFIG IDs.' };
+  let users = syncUsers_();
+  if (!users.ok) {
+    seedUsers_();
+    users = { ok: true, synced: false, message: 'Used built-in users because no master sheet was found.' };
+  }
+  return { ok: true, message: 'Setup complete.', users: users };
 }
 
 function seedUsers_() {
-  const existing = rows_(SHEETS.USERS);
-  if (existing.length) return;
-  const seed = [
-    ['88000222','Mr. Govind Kumar Srivastava','gk.srivastava@aiesl.in','admin'],
-    ['88000415','Mr. Varun Butta','varun.butta@aiesl.in','admin'],
-    ['88000999','Mr. MM Sharma','mm.sharma@aiesl.in','viewer'],
-    ['88000012','Mr. Sanjay mangla','sanjai.mangla@aiesl.in','viewer'],
-    ['88800045','Mr. Parthasarthi Panda','parthasarthi.panda@aiesl.in','viewer'],
-    ['88000156','Mr. Sarvesh Gupta','sarvesh.gupta@aiesl.in','admin'],
-  ];
-  seed.forEach(r => {
-    const salt = makeSalt_();
-    append_(SHEETS.USERS, {sap:r[0],name:r[1],email:r[2],role:r[3],password_hash:hash_(CONFIG.INITIAL_PASSWORD,salt),salt:salt,must_change_password:true,created_at:nowStr_(),changed_at:''});
-  });
+  if (rows_(SHEETS.USERS).length) return;
+  [['88000222','Mr. Govind Kumar Srivastava','gk.srivastava@aiesl.in','admin'],['88000415','Mr. Varun Butta','varun.butta@aiesl.in','admin'],['88000999','Mr. MM Sharma','mm.sharma@aiesl.in','viewer'],['88000012','Mr. Sanjay mangla','sanjai.mangla@aiesl.in','viewer'],['88800045','Mr. Parthasarthi Panda','parthasarthi.panda@aiesl.in','viewer'],['88000156','Mr. Sarvesh Gupta','sarvesh.gupta@aiesl.in','admin']]
+  .forEach(r => { const salt = makeSalt_(); append_(SHEETS.USERS, {sap:r[0],name:r[1],email:r[2],role:r[3],password_hash:hash_(CONFIG.INITIAL_PASSWORD,salt),salt:salt,must_change_password:true,created_at:nowStr_(),changed_at:''}); });
 }
-
 function seedCirculars_() {
-  const existing = rows_(SHEETS.CIRCULARS);
-  if (existing.length) return;
-  const seed = [
-    ['1',1,'POTENTIAL UNDETECTED LEADING EDGE OUT OF POSITION CONDITION','07-07-2020','Scoot Airline'],
-    ['2',2,'CAMP CIRCULAR 11 of 2026 (Technical)','04-11-2026','Alliance Airline'],
-    ['3',3,'PROXIMITY SENSOR CONTAMINATION FOLLOWING LUBRICATION','05-11-2026','Airbus'],
-    ['4',4,'SAFA FINDING-HFE (Hand-held fire Extinguisher)with damaged and deteriorated operating instruction placard','05-11-2026','Airbus'],
-  ];
-  seed.forEach(r => append_(SHEETS.CIRCULARS, {id:r[0],sl:r[1],subject:r[2],date:r[3],applicability:r[4],pdf_file_id:'',pdf_name:'',pdf_url:''}));
+  if (rows_(SHEETS.CIRCULARS).length) return;
+  [['1',1,'POTENTIAL UNDETECTED LEADING EDGE OUT OF POSITION CONDITION','07-07-2020','Scoot Airline'],['2',2,'CAMP CIRCULAR 11 of 2026 (Technical)','04-11-2026','Alliance Airline'],['3',3,'PROXIMITY SENSOR CONTAMINATION FOLLOWING LUBRICATION','05-11-2026','Airbus'],['4',4,'SAFA FINDING-HFE (Hand-held fire Extinguisher)with damaged and deteriorated operating instruction placard','05-11-2026','Airbus']]
+  .forEach(r => append_(SHEETS.CIRCULARS, {id:r[0],sl:r[1],subject:r[2],date:r[3],applicability:r[4],pdf_file_id:'',pdf_name:'',pdf_url:''}));
 }
 
-function getUserBySap_(sap) {
-  sap = String(sap||'').trim();
-  return rows_(SHEETS.USERS).find(u => String(u.sap) === sap);
-}
+/* ---------- Auth + API ---------- */
 
-function createSession_(sap) {
-  const token = token_();
-  const created = new Date();
-  const expires = new Date(created.getTime() + 7*24*60*60*1000);
-  append_(SHEETS.SESSIONS, {token, sap:String(sap), created_at:created.toISOString(), expires_at:expires.toISOString()});
-  return token;
-}
-
-function getSessionUser_(token) {
-  if (!token) return null;
-  const s = rows_(SHEETS.SESSIONS).find(x => String(x.token) === String(token));
-  if (!s) return null;
-  if (new Date(s.expires_at).getTime() < Date.now()) return null;
-  const u = getUserBySap_(s.sap);
-  return u ? { session: s, user: u } : null;
-}
-
-function withAuth_(body, fn, roles) {
-  const auth = getSessionUser_(body.token);
-  if (!auth) return { ok: false, error: 'Unauthorized. Please login again.' };
-  const role = String(auth.user.role||'').toLowerCase();
-  if (roles && roles.length && !roles.includes(role)) return { ok: false, error: 'Forbidden.' };
-  return fn(auth, body);
-}
-
-function login_(body) {
-  const sap = String(body.sap||'').trim();
-  const password = String(body.password||'');
-  const user = getUserBySap_(sap);
-  if (!user) return { ok:false, error:'SAP number not found.' };
-  const ok = hash_(password, String(user.salt)) === String(user.password_hash);
-  if (!ok) return { ok:false, error:'Incorrect password.' };
-  const token = createSession_(sap);
-  return { ok:true, token, user:userPublic_(user) };
-}
-
-function logout_(body) {
-  // Optional: keep simple; sessions expire naturally. Can delete row if desired.
-  return { ok:true };
-}
-
-function me_(body) {
-  return withAuth_(body, (auth) => ({ ok:true, user:userPublic_(auth.user) }));
-}
-
-function changePassword_(body) {
-  return withAuth_(body, (auth) => {
-    const newPassword = String(body.new_password||'');
-    const confirm = String(body.confirm_password||'');
-    if (newPassword.length < 8) return { ok:false, error:'Password must be at least 8 characters.' };
-    if (newPassword !== confirm) return { ok:false, error:'Passwords do not match.' };
-    if (newPassword === CONFIG.INITIAL_PASSWORD) return { ok:false, error:'Choose a different password.' };
-    const salt = makeSalt_();
-    updateRow_(SHEETS.USERS, auth.user._row, { password_hash: hash_(newPassword,salt), salt, must_change_password:false, changed_at: nowStr_() });
-    return { ok:true };
-  });
-}
-
-function dashboard_(auth) {
-  const user = userPublic_(auth.user);
-  const circulars = rows_(SHEETS.CIRCULARS);
-  const docs = rows_(SHEETS.DOCUMENTS);
-  const queries = rows_(SHEETS.QUERIES);
-  const reads = rows_(SHEETS.READ);
-  const myQueries = user.role === 'admin' ? queries : queries.filter(q => String(q.sap)===user.sap);
-  const myReads = reads.filter(r => String(r.sap)===user.sap);
-  const unread = user.role === 'viewer' ? Math.max(0, circulars.length - new Set(myReads.map(r=>String(r.circular_id))).size) : 0;
-  return { ok:true, stats:{ circulars:circulars.length, documents:docs.length, queries:myQueries.length, unread } };
-}
-
-function listCirculars_(auth) {
-  const user = userPublic_(auth.user);
-  const circulars = rows_(SHEETS.CIRCULARS).sort((a,b)=>Number(a.sl)-Number(b.sl));
-  const reads = rows_(SHEETS.READ);
-  const items = circulars.map(c => {
-    const cReads = reads.filter(r => String(r.circular_id) === String(c.id));
-    return {
-      id:String(c.id), sl:c.sl, subject:c.subject, date:c.date, applicability:c.applicability,
-      pdf_url:c.pdf_url||'', pdf_name:c.pdf_name||'', pdf_file_id:c.pdf_file_id||'',
-      read_count:cReads.length,
-      read_by_me: cReads.some(r => String(r.sap)===user.sap)
-    };
-  });
-  return { ok:true, items };
-}
-
-function markRead_(auth, body) {
-  const user = userPublic_(auth.user);
-  const circularId = String(body.circular_id||'');
-  const circular = rows_(SHEETS.CIRCULARS).find(c=>String(c.id)===circularId);
-  if (!circular) return { ok:false, error:'Circular not found.' };
-  const reads = rows_(SHEETS.READ);
-  const existing = reads.find(r => String(r.circular_id)===circularId && String(r.sap)===user.sap);
-  const payload = { circular_id:circularId, subject:circular.subject, sap:user.sap, name:user.name, email:user.email, viewed_at: nowStr_() };
-  if (existing) updateRow_(SHEETS.READ, existing._row, payload);
-  else append_(SHEETS.READ, { id: Utilities.getUuid(), ...payload });
-  return { ok:true };
-}
-
-function listDocuments_(auth) {
-  const docs = rows_(SHEETS.DOCUMENTS).reverse().map(d => ({
-    id:String(d.id), name:d.name, file_url:d.file_url, uploaded_by:d.uploaded_by, uploaded_at:d.uploaded_at, size:d.size
-  }));
-  return { ok:true, items: docs };
-}
-
-function uploadDocument_(auth, body) {
-  if (!body.file_name || !body.file_base64) return { ok:false, error:'Missing file data.' };
-  const folder = DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID);
-  const bytes = Utilities.base64Decode(body.file_base64);
-  const blob = Utilities.newBlob(bytes, body.mime_type || MimeType.PDF, body.file_name);
-  const file = folder.createFile(blob);
-  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch(e) {}
-  const rec = {
-    id: Utilities.getUuid(), file_id:file.getId(), name:file.getName(), mime_type:file.getMimeType(), size:file.getSize(),
-    uploaded_by: auth.user.name, uploaded_by_sap: String(auth.user.sap), uploaded_at: nowStr_(), file_url: file.getUrl()
-  };
-  append_(SHEETS.DOCUMENTS, rec);
-  return { ok:true, item: rec };
-}
-
-function deleteDocument_(auth, body) {
-  const id = String(body.id||'');
-  const docs = rows_(SHEETS.DOCUMENTS);
-  const target = docs.find(d => String(d.id)===id);
-  if (!target) return { ok:false, error:'File not found.' };
-  try { if (target.file_id) DriveApp.getFileById(String(target.file_id)).setTrashed(true); } catch(e) {}
-  sh_(SHEETS.DOCUMENTS).deleteRow(target._row);
-  return { ok:true };
-}
-
-function listQueries_(auth) {
-  const user = userPublic_(auth.user);
-  let qs = rows_(SHEETS.QUERIES);
-  if (user.role !== 'admin') qs = qs.filter(q => String(q.sap)===user.sap);
-  qs = qs.reverse().map(q => ({ id:String(q.id), sap:String(q.sap), name:q.name, subject:q.subject, message:q.message, posted_at:q.posted_at }));
-  return { ok:true, items: qs };
-}
-
-function postQuery_(auth, body) {
-  const subject = String(body.subject||'').trim();
-  const message = String(body.message||'').trim();
-  if (!subject || !message) return { ok:false, error:'Subject and message are required.' };
-  const user = userPublic_(auth.user);
-  append_(SHEETS.QUERIES, { id:Utilities.getUuid(), sap:user.sap, name:user.name, email:user.email, subject, message, posted_at: nowStr_() });
-  // Email admins
-  const admins = rows_(SHEETS.USERS).filter(u=>String(u.role).toLowerCase()==='admin' && u.email);
-  if (admins.length) {
-    MailApp.sendEmail({ to: admins.map(a=>a.email).join(','), subject: `[Compliance Query] ${subject}`, body: `From: ${user.name} (SAP ${user.sap})\n\n${message}` });
-  }
-  return { ok:true };
-}
-
-function reminderStatus_(auth, body) {
-  const circularId = String(body.circular_id||'');
-  const circulars = rows_(SHEETS.CIRCULARS).sort((a,b)=>Number(a.sl)-Number(b.sl));
-  const selected = circulars.find(c=>String(c.id)===circularId) || circulars[0];
-  if (!selected) return { ok:true, circulars:[], selected:null, rows:[], pending:[] };
-  const viewers = rows_(SHEETS.USERS).filter(u=>String(u.role).toLowerCase()==='viewer');
-  const reads = rows_(SHEETS.READ).filter(r=>String(r.circular_id)===String(selected.id));
-  const rows = viewers.map(v => ({ sap:String(v.sap), name:v.name, email:v.email, read: reads.some(r=>String(r.sap)===String(v.sap)) }));
-  return {
-    ok:true,
-    circulars: circulars.map(c=>({id:String(c.id), sl:c.sl, subject:c.subject})),
-    selected: {id:String(selected.id), subject:selected.subject},
-    rows,
-    pending: rows.filter(r=>!r.read)
-  };
-}
-
-function sendReminder_(auth, body) {
-  const status = reminderStatus_(auth, body);
-  if (!status.ok) return status;
-  if (!status.pending.length) return { ok:true, message:'All viewers have already read this circular.' };
-  const to = status.pending.map(p=>p.email).filter(Boolean).join(',');
-  if (!to) return { ok:false, error:'No pending viewer emails found.' };
-  MailApp.sendEmail({ to, subject: `[Reminder] Read & Sign: ${status.selected.subject}`, body: `Please log in to Compliance Monitoring portal and read/sign: ${status.selected.subject}` });
-  return { ok:true, message:`Reminder sent to ${status.pending.length} viewer(s).` };
-}
+function getUserBySap_(sap) { sap = cleanSap_(sap); return rows_(SHEETS.USERS).find(u => String(u.sap) === sap); }
+function createSession_(sap) { const token = token_(); const created = new Date(); const expires = new Date(created.getTime() + 7*24*60*60*1000); append_(SHEETS.SESSIONS, {token, sap:String(sap), created_at:created.toISOString(), expires_at:expires.toISOString()}); return token; }
+function getSessionUser_(token) { if (!token) return null; const s = rows_(SHEETS.SESSIONS).find(x => String(x.token) === String(token)); if (!s || new Date(s.expires_at).getTime() < Date.now()) return null; const u = getUserBySap_(s.sap); return u ? { session:s, user:u } : null; }
+function withAuth_(body, fn, roles) { const auth = getSessionUser_(body.token); if (!auth) return { ok:false, error:'Unauthorized. Please login again.' }; const role = String(auth.user.role||'').toLowerCase(); if (roles && roles.length && !roles.includes(role)) return { ok:false, error:'Forbidden.' }; return fn(auth, body); }
+function login_(body) { const user = getUserBySap_(body.sap); if (!user) return {ok:false,error:'SAP number not found.'}; if (hash_(String(body.password||''), String(user.salt)) !== String(user.password_hash)) return {ok:false,error:'Incorrect password.'}; return {ok:true, token:createSession_(user.sap), user:userPublic_(user)}; }
+function logout_(body) { return {ok:true}; }
+function me_(body) { return withAuth_(body, auth => ({ok:true, user:userPublic_(auth.user)})); }
+function changePassword_(body) { return withAuth_(body, auth => { const np=String(body.new_password||''), cp=String(body.confirm_password||''); if(np.length<8) return {ok:false,error:'Password must be at least 8 characters.'}; if(np!==cp) return {ok:false,error:'Passwords do not match.'}; if(np===CONFIG.INITIAL_PASSWORD) return {ok:false,error:'Choose a different password.'}; const salt=makeSalt_(); updateRow_(SHEETS.USERS, auth.user._row, {password_hash:hash_(np,salt), salt, must_change_password:false, changed_at:nowStr_()}); return {ok:true}; }); }
+function dashboard_(auth) { const user=userPublic_(auth.user); const circulars=rows_(SHEETS.CIRCULARS), docs=rows_(SHEETS.DOCUMENTS), queries=rows_(SHEETS.QUERIES), reads=rows_(SHEETS.READ); const myQueries=user.role==='admin'?queries:queries.filter(q=>String(q.sap)===user.sap); const myReads=reads.filter(r=>String(r.sap)===user.sap); return {ok:true, stats:{circulars:circulars.length, documents:docs.length, queries:myQueries.length, unread:user.role==='viewer'?Math.max(0,circulars.length-new Set(myReads.map(r=>String(r.circular_id))).size):0}}; }
+function listCirculars_(auth) { const user=userPublic_(auth.user); const reads=rows_(SHEETS.READ); const items=rows_(SHEETS.CIRCULARS).sort((a,b)=>Number(a.sl)-Number(b.sl)).map(c=>{ const cReads=reads.filter(r=>String(r.circular_id)===String(c.id)); return {id:String(c.id),sl:c.sl,subject:c.subject,date:c.date,applicability:c.applicability,pdf_url:c.pdf_url||'',pdf_name:c.pdf_name||'',pdf_file_id:c.pdf_file_id||'',read_count:cReads.length,read_by_me:cReads.some(r=>String(r.sap)===user.sap)}; }); return {ok:true,items}; }
+function markRead_(auth, body) { const user=userPublic_(auth.user); const circular=rows_(SHEETS.CIRCULARS).find(c=>String(c.id)===String(body.circular_id||'')); if(!circular) return {ok:false,error:'Circular not found.'}; const existing=rows_(SHEETS.READ).find(r=>String(r.circular_id)===String(circular.id)&&String(r.sap)===user.sap); const payload={circular_id:String(circular.id),subject:circular.subject,sap:user.sap,name:user.name,email:user.email,viewed_at:nowStr_()}; if(existing) updateRow_(SHEETS.READ, existing._row, payload); else append_(SHEETS.READ,{id:Utilities.getUuid(),...payload}); return {ok:true}; }
+function listDocuments_(auth) { return {ok:true, items: rows_(SHEETS.DOCUMENTS).reverse().map(d=>({id:String(d.id),name:d.name,file_url:d.file_url,uploaded_by:d.uploaded_by,uploaded_at:d.uploaded_at,size:d.size}))}; }
+function uploadDocument_(auth, body) { if(!body.file_name||!body.file_base64) return {ok:false,error:'Missing file data.'}; const file=DriveApp.getFolderById(CONFIG.DRIVE_FOLDER_ID).createFile(Utilities.newBlob(Utilities.base64Decode(body.file_base64), body.mime_type||MimeType.PDF, body.file_name)); try{file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);}catch(e){} const rec={id:Utilities.getUuid(),file_id:file.getId(),name:file.getName(),mime_type:file.getMimeType(),size:file.getSize(),uploaded_by:auth.user.name,uploaded_by_sap:String(auth.user.sap),uploaded_at:nowStr_(),file_url:file.getUrl()}; append_(SHEETS.DOCUMENTS,rec); return {ok:true,item:rec}; }
+function deleteDocument_(auth, body) { const target=rows_(SHEETS.DOCUMENTS).find(d=>String(d.id)===String(body.id||'')); if(!target) return {ok:false,error:'File not found.'}; try{ if(target.file_id) DriveApp.getFileById(String(target.file_id)).setTrashed(true);}catch(e){} sh_(SHEETS.DOCUMENTS).deleteRow(target._row); return {ok:true}; }
+function listQueries_(auth) { const user=userPublic_(auth.user); let qs=rows_(SHEETS.QUERIES); if(user.role!=='admin') qs=qs.filter(q=>String(q.sap)===user.sap); return {ok:true, items:qs.reverse().map(q=>({id:String(q.id),sap:String(q.sap),name:q.name,subject:q.subject,message:q.message,posted_at:q.posted_at}))}; }
+function postQuery_(auth, body) { const subject=String(body.subject||'').trim(), message=String(body.message||'').trim(); if(!subject||!message) return {ok:false,error:'Subject and message are required.'}; const user=userPublic_(auth.user); append_(SHEETS.QUERIES,{id:Utilities.getUuid(),sap:user.sap,name:user.name,email:user.email,subject,message,posted_at:nowStr_()}); const admins=rows_(SHEETS.USERS).filter(u=>String(u.role).toLowerCase()==='admin'&&u.email); if(admins.length) MailApp.sendEmail({to:admins.map(a=>a.email).join(','),subject:`[Compliance Query] ${subject}`,body:`From: ${user.name} (SAP ${user.sap})\n\n${message}`}); return {ok:true}; }
+function reminderStatus_(auth, body) { const circulars=rows_(SHEETS.CIRCULARS).sort((a,b)=>Number(a.sl)-Number(b.sl)); const selected=circulars.find(c=>String(c.id)===String(body.circular_id||''))||circulars[0]; if(!selected) return {ok:true,circulars:[],selected:null,rows:[],pending:[]}; const reads=rows_(SHEETS.READ).filter(r=>String(r.circular_id)===String(selected.id)); const rows=rows_(SHEETS.USERS).filter(u=>String(u.role).toLowerCase()==='viewer').map(v=>({sap:String(v.sap),name:v.name,email:v.email,read:reads.some(r=>String(r.sap)===String(v.sap))})); return {ok:true,circulars:circulars.map(c=>({id:String(c.id),sl:c.sl,subject:c.subject})),selected:{id:String(selected.id),subject:selected.subject},rows,pending:rows.filter(r=>!r.read)}; }
+function sendReminder_(auth, body) { const status=reminderStatus_(auth, body); if(!status.ok) return status; if(!status.pending.length) return {ok:true,message:'All viewers have already read this circular.'}; const to=status.pending.map(p=>p.email).filter(Boolean).join(','); if(!to) return {ok:false,error:'No pending viewer emails found.'}; MailApp.sendEmail({to,subject:`[Reminder] Read & Sign: ${status.selected.subject}`,body:`Please log in to Compliance Monitoring portal and read/sign: ${status.selected.subject}`}); return {ok:true,message:`Reminder sent to ${status.pending.length} viewer(s).`}; }
