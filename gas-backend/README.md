@@ -65,7 +65,17 @@ https://govindai123.github.io/compliance-monitoring/?api=YOUR_WEB_APP_URL
 The frontend stores the API URL in localStorage.
 
 ## 7. Add circular PDFs
-In the `Circulars` sheet, fill `pdf_file_id` or `pdf_url` for each circular. You can upload PDFs to the Drive folder and paste file links/IDs. If using file ID, you can set `pdf_url` to `https://drive.google.com/file/d/<FILE_ID>/preview`.
+Create a Drive folder named **`Tech Circular`** (inside the configured `DRIVE_FOLDER_ID` folder or anywhere in the same Google Drive) and save each PDF with a filename matching the circular subject.
+
+Example:
+```text
+POTENTIAL UNDETECTED LEADING EDGE OUT OF POSITION CONDITION.pdf
+CAMP CIRCULAR 11 of 2026 (Technical).pdf
+```
+
+The backend scans that folder, matches the PDF to the circular subject, and returns a preview link. Clicking the circular subject in the frontend opens the PDF inside the portal. The matched `pdf_file_id`, `pdf_name` and `pdf_url` are also written back to the `Circulars` sheet.
+
+You can still fill `pdf_file_id` or `pdf_url` manually in the `Circulars` sheet if a file cannot be matched automatically.
 
 ## Initial users from Master Index
 The first run imports these users (initial password `Test123`, must change on first login):
