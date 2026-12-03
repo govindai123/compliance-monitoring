@@ -65,7 +65,7 @@
       </div></section>
       <section id="documents" class="hide"><div id="uploadCard" class="card"><h3>Upload a file</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><input type="file" id="uploadFile"><button class="btn primary" onclick="uploadDoc()">Upload</button></div><div id="uploadMsg"></div></div><div class="card"><h3>Available files</h3><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div></section>
       <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Queries</h3><div id="qList" class="muted">No queries.</div></div></section>
-      <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder()"></select></label></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
+      <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder(this.value)"></select></label><div id="remLoad" class="hint" style="margin-top:10px">Select a circular to load viewer status.</div></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button id="remSendBtn" class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
     </div></div></div>
 <div id="pdfModal" class="pdf-modal hide" onclick="if(event.target===this) closePdf()">
   <div class="pdf-box">
@@ -84,6 +84,7 @@ let token = localStorage.getItem('cm_token') || '';
 let current = null;
 let circulars = [], documents = [], queries = [];
 let viewerData = null;
+let reminderRequest = 0;
 
 function esc(s=''){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
 function msg(el, t, kind='err'){ el.innerHTML = `<div class="hint ${kind}">${esc(t)}</div>`; }
@@ -297,20 +298,41 @@ function renderQueries(){
   $('qList').innerHTML = queries.length ? queries.map(q=>`<div class="query-item"><b>${esc(q.subject)}</b><div class="muted small">${esc(q.name)} (SAP ${esc(q.sap)}) • ${esc(q.posted_at||'')}</div><p>${esc(q.message)}</p></div>`).join('') : 'No queries.';
 }
 
-async function loadReminder(){
+async function loadReminder(circularId){
   if(current.role!=='admin') return;
-  const selected = $('remSel').value || '';
+  const req = ++reminderRequest;
+  const selected = circularId || $('remSel').value || '';
+  $('remLoad').innerHTML = '⏳ Updating selected circular details... please wait.';
+  $('remRows').innerHTML = '<tr><td colspan="3" class="muted">Loading...</td></tr>';
+  $('remPending').innerHTML = '<p class="muted small">Loading...</p>';
+  $('remSendBtn').disabled = true;
+  $('remMsg').innerHTML = '';
   try {
     const data = await api('reminderStatus',{circular_id:selected});
-    $('remSel').innerHTML = data.circulars.map(c=>`<option value="${c.id}" ${data.selected && data.selected.id===c.id?'selected':''}>${esc(c.sl)}. ${esc(c.subject)}</option>`).join('');
+    if(req !== reminderRequest) return;
+    $('remSel').innerHTML = data.circulars.map(c=>`<option value="${c.id}" ${data.selected && String(data.selected.id)===String(c.id)?'selected':''}>${esc(c.sl)}. ${esc(c.subject)}</option>`).join('');
     $('remRows').innerHTML = data.rows.map(r=>`<tr><td>${esc(r.name)}<br><span class="muted small">${esc(r.email||'')}</span></td><td>${esc(r.sap)}</td><td>${r.read?'<span class="pill success">Read</span>':'<span class="pill danger">Pending</span>'}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No viewers.</td></tr>';
     $('remPending').innerHTML = data.pending.length ? '<ul class="small">'+data.pending.map(p=>`<li>${esc(p.email||p.name)} (${esc(p.sap)})</li>`).join('')+'</ul>' : '<p class="muted small">All viewers have read this circular.</p>';
-  } catch(e){ $('remMsg').innerHTML=`<div class="hint err">${esc(e.message)}</div>`; }
+    const name = data.selected ? (data.selected.sl ? data.selected.sl + '. ' : '') + data.selected.subject : 'Circular';
+    $('remLoad').innerHTML = `<span class="hint ok">Updated: ${esc(name)}</span>`;
+    $('remSendBtn').disabled = !data.selected;
+  } catch(e){
+    if(req !== reminderRequest) return;
+    $('remLoad').innerHTML = `<span class="hint err">Update failed: ${esc(e.message)}</span>`;
+    $('remRows').innerHTML = '<tr><td colspan="3" class="muted">Could not load.</td></tr>';
+    $('remPending').innerHTML = '<p class="muted small">Could not load.</p>';
+    $('remSendBtn').disabled = false;
+  }
 }
 async function sendReminder(){
   $('remMsg').innerHTML='';
-  try { const data = await api('sendReminder',{circular_id:$('remSel').value}); msg($('remMsg'), data.message, 'ok'); }
+  $('remSendBtn').disabled = true;
+  try {
+    const data = await api('sendReminder',{circular_id:$('remSel').value});
+    msg($('remMsg'), data.message, 'ok');
+  }
   catch(e){ msg($('remMsg'), e.message); }
+  finally { $('remSendBtn').disabled = false; }
 }
 
 init();
