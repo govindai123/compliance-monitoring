@@ -553,9 +553,13 @@ function getOrCreateViewersReport_(folder) {
   const files = folder.getFilesByName('Tech Circular Viewer Report');
   while (files.hasNext()) {
     const f = files.next();
-    if (String(f.getMimeType()) === 'application/vnd.google-apps.spreadsheet') return f;
+    if (String(f.getMimeType()) === MimeType.GOOGLE_SHEETS) return f;
   }
-  return folder.create('Tech Circular Viewer Report', MimeType.GOOGLE_SHEETS);
+  const ss = SpreadsheetApp.create('Tech Circular Viewer Report');
+  const file = DriveApp.getFileById(ss.getId());
+  folder.addFile(file);
+  try { DriveApp.getRootFolder().removeFile(file); } catch (e) {}
+  return file;
 }
 
 function updateViewersSummary_(ss, circular, data) {
@@ -598,6 +602,10 @@ function saveViewersReportToDrive_(circular) {
   }
   sheet.autoResizeColumns(1, headers.length);
   updateViewersSummary_(ss, circular, data);
+  try {
+    const def = ss.getSheetByName('Sheet1');
+    if (def && tabName !== 'Sheet1' && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
+  } catch (e) {}
   return { ok:true, message:'Viewer report saved to Google Drive.', file_id:file.getId(), file_url:file.getUrl() };
 }
 
