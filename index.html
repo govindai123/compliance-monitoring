@@ -42,7 +42,7 @@
   </div></div>
 </div>
 <div id="passwordScreen" class="hide"><div class="topbar"><h2>Change Password (Mandatory)</h2></div><div class="content"><div class="card" style="max-width:640px"><h3>Password change required</h3>
-  <div class="form-stack"><label>New password<input id="newPass" type="password"></label><label>Confirm new password<input id="confirmPass" type="password"></label><button class="btn primary" onclick="changePassword()">Save new password</button><button class="btn" onclick="logout()">Cancel / logout</button></div><div id="passMsg"></div>
+  <div class="form-stack"><label>New password<input id="newPass" type="password"></label><label>Confirm new password<input id="confirmPass" type="password"></label><button class="btn primary" onclick="changePassword()">Save new password</button><button class="btn" type="button" onclick="firstLoginVoice()">🔊 Hear instructions again</button><button class="btn" onclick="logout()">Cancel / logout</button></div><div id="passMsg"></div>
 </div></div></div>
 <div id="appScreen" class="app-shell hide">
   <aside class="sidebar"><div class="sidebar-brand"><div class="brand-mark small">CM</div><div><strong>Compliance Monitoring</strong><span>WB, AIESL, Delhi</span></div></div>
@@ -68,6 +68,24 @@ let circulars = [], documents = [], queries = [];
 function esc(s=''){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
 function msg(el, t, kind='err'){ el.innerHTML = `<div class="hint ${kind}">${esc(t)}</div>`; }
 
+function speak(text){
+  try {
+    if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-IN';
+    u.rate = 0.9;
+    u.pitch = 1;
+    u.volume = 1;
+    window.speechSynthesis.resume();
+    window.speechSynthesis.speak(u);
+  } catch(e) {}
+}
+
+function firstLoginVoice(){
+  speak('This is your first login. Please change your password before continuing. Enter a new password of at least eight characters, then confirm it.');
+}
+
 async function api(action, body={}) {
   const res = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({action, token, ...body}) });
   const data = await res.json();
@@ -82,7 +100,11 @@ async function init(){
     $('cfgBanner').classList.remove('hide');
   }
   if(token){
-    try { const me = await api('me'); current = me.user; entered(); } catch(e){ token=''; localStorage.removeItem('cm_token'); }
+    try {
+      const me = await api('me');
+      current = me.user;
+      if(current.must_change_password) showPass(); else entered();
+    } catch(e){ token=''; localStorage.removeItem('cm_token'); }
   }
 }
 
@@ -95,10 +117,10 @@ async function login(){
   } catch(e){ msg($('loginMsg'), e.message); }
 }
 
-function showPass(){ $('loginScreen').classList.add('hide'); $('passwordScreen').classList.remove('hide'); $('appScreen').classList.add('hide'); }
+function showPass(){ $('loginScreen').classList.add('hide'); $('passwordScreen').classList.remove('hide'); $('appScreen').classList.add('hide'); firstLoginVoice(); }
 async function changePassword(){
   $('passMsg').innerHTML='';
-  try { await api('changePassword', {new_password:$('newPass').value, confirm_password:$('confirmPass').value}); current.must_change_password=false; entered(); }
+  try { await api('changePassword', {new_password:$('newPass').value, confirm_password:$('confirmPass').value}); current.must_change_password=false; speak('Password changed successfully. Welcome to Compliance Monitoring.'); entered(); }
   catch(e){ msg($('passMsg'), e.message); }
 }
 function logout(){ token=''; current=null; localStorage.removeItem('cm_token'); $('appScreen').classList.add('hide'); $('passwordScreen').classList.add('hide'); $('loginScreen').classList.remove('hide'); }
