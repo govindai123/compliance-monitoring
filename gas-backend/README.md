@@ -22,6 +22,7 @@ This backend uses:
 const CONFIG = {
   SPREADSHEET_ID: 'YOUR_SPREADSHEET_ID',
   DRIVE_FOLDER_ID: 'YOUR_DRIVE_FOLDER_ID',
+  TECH_CIRCULAR_FOLDER_ID: 'YOUR_TECH_CIRCULAR_FOLDER_ID',
   APP_NAME: 'Compliance Monitoring',
   ORG: 'WB, AIESL, Delhi',
   INITIAL_PASSWORD: 'Test123',
@@ -65,17 +66,41 @@ https://govindai123.github.io/compliance-monitoring/?api=YOUR_WEB_APP_URL
 The frontend stores the API URL in localStorage.
 
 ## 7. Add circular PDFs
-Create a Drive folder named **`Tech Circular`** (inside the configured `DRIVE_FOLDER_ID` folder or anywhere in the same Google Drive) and save each PDF with a filename matching the circular subject.
+Set `TECH_CIRCULAR_FOLDER_ID` to the Drive folder that stores the circular PDFs. For this deployment:
+
+```text
+1jOdzdoSZRamvYAlTOykLofLECtnebL0Z
+```
+
+Save each PDF with a filename matching the circular subject, or with the circular SL number.
 
 Example:
 ```text
 POTENTIAL UNDETECTED LEADING EDGE OUT OF POSITION CONDITION.pdf
 CAMP CIRCULAR 11 of 2026 (Technical).pdf
+1.pdf
+Tech Circular 1.pdf
 ```
 
-The backend scans that folder, matches the PDF to the circular subject, and returns a preview link. Clicking the circular subject in the frontend opens the PDF inside the portal. The matched `pdf_file_id`, `pdf_name` and `pdf_url` are also written back to the `Circulars` sheet.
+The backend scans the folder (and one level of subfolders), matches each PDF to a circular, and returns a preview link. Clicking the circular subject in the frontend opens the PDF inside the portal. The matched `pdf_file_id`, `pdf_name` and `pdf_url` are written back to the `Circulars` sheet.
 
 You can still fill `pdf_file_id` or `pdf_url` manually in the `Circulars` sheet if a file cannot be matched automatically.
+
+## 8. Viewer tracking
+When a viewer opens a circular PDF, the backend:
+
+- writes the viewer's SAP number, name, email ID, and view date/time to the `ReadAndSigned` sheet in the main database;
+- updates the viewer counts on the Dashboard;
+- saves a **Tech Circular Viewer Report** Google Sheet in the `Tech Circular` Drive folder, with one tab per circular and a `Summary` tab.
+
+Admins can use the **Viewers** tab in the portal to:
+
+- see the full viewers list for the selected circular (Viewed / Pending, with date and time);
+- **Download Excel/CSV** of all viewers for that circular;
+- **Save report to Google Drive** on demand;
+- **Print** the updated-as-on-date viewers list.
+
+The viewer count shown against each circular is based on users with role `viewer` in the master sheet.
 
 ## Initial users from Master Index
 The first run imports these users (initial password `Test123`, must change on first login):
