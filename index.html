@@ -29,7 +29,11 @@
   .pill{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;background:#eef2f7;color:#475569}.pill.success{background:#dcfce7;color:#15803d}.pill.warning{background:#fef3c7;color:#b45309}.pill.danger{background:#fee2e2;color:#b91c1c}
   .banner{padding:10px 28px;font-size:13px;background:#eff6ff;border-bottom:1px solid #bfdbfe;color:#1e40af}.banner.warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
   .two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px}.query-item{padding:14px 0;border-bottom:1px solid var(--line)}
-  @media(max-width:900px){.auth-shell,.two-col{grid-template-columns:1fr}.sidebar{width:68px;flex-basis:68px}.nav a{font-size:0}}
+  .pdf-modal{position:fixed;inset:0;z-index:1000;background:rgba(15,37,64,.78);display:flex;align-items:center;justify-content:center;padding:22px}
+  .pdf-box{width:min(1150px,100%);height:min(92vh,920px);background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 25px 80px rgba(0,0,0,.35)}
+  .pdf-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:#f8fafc}
+  .pdf-head h3{margin:0;font-size:15px}.pdf-frame{flex:1;width:100%;border:0;background:#fff}
+  @media(max-width:900px){.auth-shell,.two-col{grid-template-columns:1fr}.sidebar{width:68px;flex-basis:68px}.nav a{font-size:0}.pdf-modal{padding:8px}.pdf-box{height:94vh}}
   </style>
 </head>
 <body>
@@ -57,6 +61,15 @@
       <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Queries</h3><div id="qList" class="muted">No queries.</div></div></section>
       <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder()"></select></label></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
     </div></div></div>
+<div id="pdfModal" class="pdf-modal hide" onclick="if(event.target===this) closePdf()">
+  <div class="pdf-box">
+    <div class="pdf-head">
+      <h3 id="pdfTitle">Tech Circular</h3>
+      <div style="display:flex;gap:8px"><a id="pdfOpen" class="btn small" href="#" target="_blank" rel="noopener">Open in new tab</a><button class="btn small" type="button" onclick="closePdf()">Close</button></div>
+    </div>
+    <iframe id="pdfFrame" class="pdf-frame" title="Tech Circular PDF"></iframe>
+  </div>
+</div>
 <script>
 const API_URL = (new URLSearchParams(location.search).get('api') || localStorage.getItem('gas_api') || 'https://script.google.com/macros/s/AKfycbyvii0vtNHRxvhD_ZfFKVeUJoY_GWRhZT8bF-_Dfh6i103KsdWszifvV9Bla0fKtWpy/exec').trim();
 localStorage.setItem('gas_api', API_URL);
@@ -97,6 +110,7 @@ async function init(){
   $('apiLabel').textContent = API_URL;
   $('sap').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('password').focus(); } });
   $('password').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); login(); } });
+  document.addEventListener('keydown', e => { if(e.key === 'Escape') closePdf(); });
   if(API_URL.includes('PASTE_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE') || !API_URL.startsWith('http')){
     $('cfgBanner').textContent = 'Set your Apps Script Web App URL by opening with ?api=https://script.google.com/macros/s/.../exec';
     $('cfgBanner').classList.remove('hide');
@@ -171,14 +185,27 @@ function renderCirculars(){
   $('circCount').textContent = circulars.length + ' circulars';
   $('circRows').innerHTML = circulars.map(c=>{
     const status = current.role==='viewer' ? (c.read_by_me?'<span class="pill success">Read & Signed</span>':'<span class="pill warning">Not read</span>') : `<span class="pill">${c.read_count} viewer(s)</span>`;
-    const subj = c.pdf_url ? `<a onclick="openCirc('${c.id}')">${esc(c.subject)}</a>` : esc(c.subject);
+    const subj = `<a onclick="openCirc('${c.id}')" title="${c.pdf_url?'Open Tech Circular PDF':'PDF not found in Drive folder'}">${esc(c.subject)}</a>`;
     return `<tr><td>${esc(c.sl)}</td><td>${subj}</td><td>${esc(c.date||'')}</td><td>${esc(c.applicability||'')}</td><td>${status}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">No circulars found.</td></tr>';
 }
 async function openCirc(id){
-  const c=circulars.find(x=>x.id===id); if(!c||!c.pdf_url) return;
-  window.open(c.pdf_url,'_blank');
+  const c=circulars.find(x=>x.id===id);
+  if(!c) return;
+  if(!c.pdf_url){
+    alert('No PDF found for this circular.\n\nSave the PDF in the Google Drive folder named "Tech Circular" with a filename matching the circular subject.');
+    return;
+  }
+  const preview = c.pdf_preview_url || (c.pdf_file_id ? 'https://drive.google.com/file/d/'+c.pdf_file_id+'/preview' : c.pdf_url);
+  $('pdfTitle').textContent = c.sl + '. ' + c.subject;
+  $('pdfFrame').src = preview;
+  $('pdfOpen').href = c.pdf_url;
+  $('pdfModal').classList.remove('hide');
   if(current.role==='viewer'){ try{ await api('markRead',{circular_id:id}); await refreshAll(); } catch(e){ alert(e.message); } }
+}
+function closePdf(){
+  $('pdfModal').classList.add('hide');
+  $('pdfFrame').src = '';
 }
 
 function renderDocs(){
