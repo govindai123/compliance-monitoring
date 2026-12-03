@@ -58,7 +58,7 @@
       <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder()"></select></label></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
     </div></div></div>
 <script>
-const API_URL = (new URLSearchParams(location.search).get('api') || localStorage.getItem('gas_api') || 'PASTE_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE').trim();
+const API_URL = (new URLSearchParams(location.search).get('api') || localStorage.getItem('gas_api') || 'https://script.google.com/macros/s/AKfycbyvii0vtNHRxvhD_ZfFKVeUJoY_GWRhZT8bF-_Dfh6i103KsdWszifvV9Bla0fKtWpy/exec').trim();
 localStorage.setItem('gas_api', API_URL);
 const $ = id => document.getElementById(id);
 let token = localStorage.getItem('cm_token') || '';
