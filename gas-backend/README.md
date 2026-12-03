@@ -34,14 +34,21 @@ const CONFIG = {
 3. This creates sheets: `Users`, `Circulars`, `ReadAndSigned`, `Documents`, `Queries`, `Sessions` and seeds circulars.
 4. Users are imported from a sheet named **`Master User`** (or the first sheet with SAP/Name columns) in the same spreadsheet. The expected columns are `SAP no.`, `Name`, `Email id`, `Role`.
 
-### Sync users after editing the master sheet
-Whenever the SAP IDs/names/roles change in the Google Sheet, open:
+### Live user data from the master sheet
+The backend reads the master sheet on every login and authenticated request. Changes to SAP number, name, email or role are picked up automatically after you save the Google Sheet. No GitHub change and no Apps Script redeployment is needed for normal user edits.
+
+The `Users` tab stores password hashes. The backend matches a master-sheet user to the stored password by **SAP → email → name**, so changing an SAP number keeps that person's existing password. On successful login, the `Users` tab row is updated with the new SAP/name/email/role.
+
+If you want to force a full rebuild of the `Users` tab, open:
 
 ```text
 YOUR_WEB_APP_URL?action=syncUsers
 ```
 
-This rebuilds the `Users` tab from the master sheet. It preserves each person's existing password by matching SAP, then email, then name. New users get initial password `Test123` and are forced to change it on first login. Users removed from the master sheet are removed from `Users`.
+New users get initial password `Test123` and are forced to change it on first login. Users removed from the master sheet can no longer log in.
+
+### First-login voice message
+The GitHub Pages frontend speaks a message when a user with `must_change_password: true` logs in, and shows a **Hear instructions again** button on the password-change screen.
 
 ## 5. Deploy Web App
 1. **Deploy > New deployment**.
