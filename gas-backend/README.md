@@ -29,9 +29,19 @@ const CONFIG = {
 ```
 
 ## 4. Run setup
-1. In Apps Script editor, select function `setup` and click **Run**.
+1. In Apps Script editor, select function `setup` and click **Run**, or simply open `YOUR_WEB_APP_URL?action=setup` in the browser.
 2. Approve permissions (Sheets, Drive, Mail).
-3. This creates sheets: `Users`, `Circulars`, `ReadAndSigned`, `Documents`, `Queries`, `Sessions` and seeds default users/circulars.
+3. This creates sheets: `Users`, `Circulars`, `ReadAndSigned`, `Documents`, `Queries`, `Sessions` and seeds circulars.
+4. Users are imported from a sheet named **`Master User`** (or the first sheet with SAP/Name columns) in the same spreadsheet. The expected columns are `SAP no.`, `Name`, `Email id`, `Role`.
+
+### Sync users after editing the master sheet
+Whenever the SAP IDs/names/roles change in the Google Sheet, open:
+
+```text
+YOUR_WEB_APP_URL?action=syncUsers
+```
+
+This rebuilds the `Users` tab from the master sheet. It preserves each person's existing password by matching SAP, then email, then name. New users get initial password `Test123` and are forced to change it on first login. Users removed from the master sheet are removed from `Users`.
 
 ## 5. Deploy Web App
 1. **Deploy > New deployment**.
@@ -50,17 +60,19 @@ The frontend stores the API URL in localStorage.
 ## 7. Add circular PDFs
 In the `Circulars` sheet, fill `pdf_file_id` or `pdf_url` for each circular. You can upload PDFs to the Drive folder and paste file links/IDs. If using file ID, you can set `pdf_url` to `https://drive.google.com/file/d/<FILE_ID>/preview`.
 
-## Default seeded users
-| SAP | Role | Initial password |
-|---|---|---|
-| 88000222 | admin | Test123 |
-| 88000415 | admin | Test123 |
-| 88000999 | viewer | Test123 |
-| 88000012 | viewer | Test123 |
-| 88800045 | viewer | Test123 |
-| 88000156 | admin | Test123 |
+## Initial users from Master Index
+The first run imports these users (initial password `Test123`, must change on first login):
 
-Users must change password on first login.
+| SAP | Role |
+|---|---|
+| 88000222 | admin |
+| 88000415 | admin |
+| 88000999 | viewer |
+| 88000012 | viewer |
+| 88800045 | viewer |
+| 88000156 | admin |
+
+Edit the SAP numbers directly in the Google Sheet's `Master User` tab, then call `?action=syncUsers`. For example, changing `88000222` to `88000240` there will make `88000240` the working login after sync.
 
 ## Notes
 - This is a lightweight backend for internal use. For stronger security, use a proper auth/database.
