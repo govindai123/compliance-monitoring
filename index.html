@@ -95,6 +95,8 @@ async function api(action, body={}) {
 
 async function init(){
   $('apiLabel').textContent = API_URL;
+  $('sap').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('password').focus(); } });
+  $('password').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); login(); } });
   if(API_URL.includes('PASTE_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE') || !API_URL.startsWith('http')){
     $('cfgBanner').textContent = 'Set your Apps Script Web App URL by opening with ?api=https://script.google.com/macros/s/.../exec';
     $('cfgBanner').classList.remove('hide');
@@ -103,15 +105,25 @@ async function init(){
     try {
       const me = await api('me');
       current = me.user;
-      if(current.must_change_password) showPass(); else entered();
+      if(current.must_change_password){
+        // Do not jump to the password screen from a stored token.
+        // The user must enter the SAP + first-time password again.
+        token=''; current=null; localStorage.removeItem('cm_token');
+      } else {
+        entered();
+      }
     } catch(e){ token=''; localStorage.removeItem('cm_token'); }
   }
 }
 
 async function login(){
   $('loginMsg').innerHTML='';
+  const sap = $('sap').value.trim();
+  const password = $('password').value;
+  if(!/^\d{6,}$/.test(sap)){ msg($('loginMsg'), 'Enter the complete SAP number.'); $('sap').focus(); return; }
+  if(!password){ msg($('loginMsg'), 'Enter your password.'); $('password').focus(); return; }
   try {
-    const data = await api('login', {sap:$('sap').value.trim(), password:$('password').value});
+    const data = await api('login', {sap, password});
     token = data.token; localStorage.setItem('cm_token', token); current = data.user;
     if(current.must_change_password) showPass(); else entered();
   } catch(e){ msg($('loginMsg'), e.message); }
