@@ -125,6 +125,14 @@ async function init(){
   $('sap').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('password').focus(); } });
   $('password').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); login(); } });
   document.addEventListener('keydown', e => { if(e.key === 'Escape') closePdf(); });
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if(!el || el.tagName !== 'SELECT') return;
+    // viewerSel/remSel have their own handlers with specific messages.
+    if(el.id === 'viewerSel' || el.id === 'remSel') return;
+    $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait.</span>';
+    speak('Update in progress. Please wait.');
+  });
   if(API_URL.includes('PASTE_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE') || !API_URL.startsWith('http')){
     $('cfgBanner').textContent = 'Set your Apps Script Web App URL by opening with ?api=https://script.google.com/macros/s/.../exec';
     $('cfgBanner').classList.remove('hide');
