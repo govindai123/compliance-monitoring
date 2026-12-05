@@ -34,7 +34,7 @@ const CONFIG = {
 1. In Apps Script editor, select function `setup` and click **Run**, or simply open `YOUR_WEB_APP_URL?action=setup` in the browser.
 2. Approve permissions (Sheets, Drive, Mail).
 3. This creates sheets: `Users`, `Circulars`, `ReadAndSigned`, `Documents`, `Queries`, `Sessions` and seeds circulars.
-4. Users are read from the tab whose gid is set in `MASTER_SHEET_ID` (currently `778458294`). If that ID is not found, the backend falls back to a tab named `Master User`/`Master Index`, then the first tab with SAP and Name columns. The expected columns are `SAP no.` (A), `Name` (B), `Email id` (C) and `Role` (D). If the Role column has no header, column D is still used. Values containing `admin` become admin; all others become viewer.
+4. Users are read from the tab whose gid is set in `MASTER_SHEET_ID` (currently `0` = `Sheet1`). If that ID is not found, the backend falls back to a tab named `Master User`/`Master Index`, then the first tab with SAP and Name columns. The current `Sheet1` layout is `SL. No.` (A), `SAP no.` (B), `Name` (C), `Email id` (D), `Role` (E). The backend finds columns by their headers, so the order can change. If there is no `Role` header, column D is used. Values containing `admin` become admin; all others become viewer.
 
 ### Live user data from the master sheet
 The backend reads the master sheet on every login and authenticated request. Changes to SAP number, name, email or role are picked up automatically after you save the Google Sheet. No GitHub change and no Apps Script redeployment is needed for normal user edits.
