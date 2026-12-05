@@ -5,7 +5,7 @@
 
 const CONFIG = {
   SPREADSHEET_ID: '1tcQmhgu-7wp382GceBwwNB1pO_qm2OlC-1UupnGVyZs',
-  MASTER_SHEET_ID: 778458294,
+  MASTER_SHEET_ID: 0,
   DRIVE_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
   TECH_CIRCULAR_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
   APP_NAME: 'Compliance Monitoring',
@@ -123,7 +123,7 @@ function normText_(v) { return String(v === null || v === undefined ? '' : v).tr
 
 function findMasterSheet_() {
   const ss = ss_();
-  if (CONFIG.MASTER_SHEET_ID) {
+  if (CONFIG.MASTER_SHEET_ID !== '' && CONFIG.MASTER_SHEET_ID !== null && CONFIG.MASTER_SHEET_ID !== undefined) {
     const sheets = ss.getSheets();
     for (let i = 0; i < sheets.length; i++) {
       if (String(sheets[i].getSheetId()) === String(CONFIG.MASTER_SHEET_ID)) return sheets[i];
@@ -148,7 +148,7 @@ function sheetInfo_() {
   const master = findMasterSheet_();
   return {
     ok: true,
-    master_sheet_id: CONFIG.MASTER_SHEET_ID || '',
+    master_sheet_id: CONFIG.MASTER_SHEET_ID === undefined ? '' : CONFIG.MASTER_SHEET_ID,
     master_name: master ? master.getName() : '',
     master_gid: master ? master.getSheetId() : '',
     sheets: ss_().getSheets().map(s => {
@@ -204,12 +204,9 @@ function allUsers_() {
   if (!master.sheet || !master.users.length) return stored;
   return master.users.map(m => {
     const s = matchStored_(m, stored);
-    let salt = s ? String(s.salt || '') : '';
-    let passwordHash = s ? String(s.password_hash || '') : '';
-    if (!salt || !passwordHash) {
-      salt = makeSalt_();
-      passwordHash = hash_(CONFIG.INITIAL_PASSWORD, salt);
-    }
+    const hasStoredPassword = !!(s && s.salt && s.password_hash);
+    let salt = hasStoredPassword ? String(s.salt) : makeSalt_();
+    let passwordHash = hasStoredPassword ? String(s.password_hash) : hash_(CONFIG.INITIAL_PASSWORD, salt);
     return {
       _row: s ? s._row : 0,
       sap: m.sap,
@@ -218,7 +215,7 @@ function allUsers_() {
       role: m.role,
       password_hash: passwordHash,
       salt: salt,
-      must_change_password: s ? (s.must_change_password === true || String(s.must_change_password) === 'true') : true,
+      must_change_password: hasStoredPassword ? (s.must_change_password === true || String(s.must_change_password) === 'true') : true,
       created_at: s ? s.created_at : nowStr_(),
       changed_at: s ? s.changed_at : ''
     };
@@ -263,9 +260,10 @@ function syncUsers_() {
   const seen = {};
   master.users.forEach(m => {
     const prev = bySap[m.sap] || (m.email && byEmail[normText_(m.email)]) || (m.name && byName[normText_(m.name)]);
-    const salt = prev ? String(prev.salt || makeSalt_()) : makeSalt_();
-    const passwordHash = prev ? String(prev.password_hash || hash_(CONFIG.INITIAL_PASSWORD, salt)) : hash_(CONFIG.INITIAL_PASSWORD, salt);
-    const mustChange = prev ? (prev.must_change_password === true || String(prev.must_change_password) === 'true') : true;
+    const hadPassword = !!(prev && prev.salt && prev.password_hash);
+    const salt = hadPassword ? String(prev.salt) : makeSalt_();
+    const passwordHash = hadPassword ? String(prev.password_hash) : hash_(CONFIG.INITIAL_PASSWORD, salt);
+    const mustChange = hadPassword ? (prev.must_change_password === true || String(prev.must_change_password) === 'true') : true;
     keep.push({
       sap: m.sap,
       name: m.name || (prev ? prev.name : ''),
