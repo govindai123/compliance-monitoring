@@ -54,6 +54,7 @@ function dispatch_(action, params, body) {
     case 'changePassword': return changePassword_(body);
     case 'dashboard': return withAuth_(body, dashboard_);
     case 'listCirculars': return withAuth_(body, listCirculars_);
+    case 'getCircularPdf': return withAuth_(body, getCircularPdf_);
     case 'circularViewers': return withAuth_(body, circularViewers_, ['admin']);
     case 'downloadViewers': return withAuth_(body, downloadViewers_, ['admin']);
     case 'saveViewersReport': return withAuth_(body, saveViewersReportAction_, ['admin']);
@@ -470,6 +471,36 @@ function findCircularPdfInFolder_(folder, circular) {
 }
 function driveViewUrl_(id) { return 'https://drive.google.com/file/d/' + id + '/view'; }
 function drivePreviewUrl_(id) { return 'https://drive.google.com/file/d/' + id + '/preview'; }
+
+function getCircularPdf_(auth, body) {
+  const circular = findCircularById_(body.circular_id);
+  if (!circular) return { ok:false, error:'Circular not found.' };
+  let fileId = String(circular.pdf_file_id || '').trim();
+  let file = null;
+  if (fileId) {
+    try { file = DriveApp.getFileById(fileId); } catch (e) { file = null; }
+  }
+  if (!file) {
+    const folder = findTechCircularFolder_();
+    file = findCircularPdfInFolder_(folder, circular);
+    if (file) {
+      fileId = file.getId();
+      try { updateRow_(SHEETS.CIRCULARS, circular._row, { pdf_file_id: fileId, pdf_name: file.getName(), pdf_url: driveViewUrl_(fileId) }); } catch (e) {}
+    }
+  }
+  if (!file) return { ok:false, error:'PDF not found for this circular in the Tech Circular Drive folder.' };
+  const blob = file.getBlob();
+  const bytes = blob.getBytes();
+  const maxBytes = 8 * 1024 * 1024;
+  if (bytes.length > maxBytes) return { ok:false, error:'PDF is too large to read for speech (' + Math.round(bytes.length/1024/1024) + ' MB). Please use a smaller file.' };
+  return {
+    ok: true,
+    circular: { id:String(circular.id), sl:circular.sl, subject:circular.subject, date:circular.date, applicability:circular.applicability },
+    file_name: file.getName(),
+    mime_type: blob.getContentType() || 'application/pdf',
+    base64: Utilities.base64Encode(bytes)
+  };
+}
 
 function listCirculars_(auth) {
   const user = userPublic_(auth.user);
