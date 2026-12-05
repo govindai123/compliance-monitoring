@@ -58,14 +58,14 @@
       <section id="dashboard"><h3 id="welcome"></h3><div class="stat-grid"><div class="stat-card"><strong id="sCirc">0</strong><span class="muted small">Tech Circulars</span></div><div class="stat-card"><strong id="sDocs">0</strong><span class="muted small">Documents</span></div><div class="stat-card"><strong id="sQueries">0</strong><span class="muted small">Queries</span></div><div class="stat-card"><strong id="sUnread">0</strong><span class="muted small">Pending to read</span></div><div class="stat-card"><strong id="sViewers">0</strong><span class="muted small">Viewers</span></div></div><div class="card"><div class="card-head"><h3>Viewer status by Tech Circular</h3><span class="pill" id="dashViewerTotal">0 viewers</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Viewed</th><th>Pending</th><th>Action</th></tr></thead><tbody id="dashCircRows"></tbody></table></div><div class="card"><h3>Status</h3><div id="status" class="small muted"></div></div></section>
       <section id="circular" class="hide"><div class="card"><div class="card-head"><h3>Index of Tech Circulars</h3><span class="pill" id="circCount">0</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Date</th><th>Applicability</th><th>Status</th></tr></thead><tbody id="circRows"></tbody></table></div></section>
       <section id="viewers" class="hide"><div class="card"><div class="card-head"><h3>Viewers List</h3><span class="pill" id="viewersCount">0 / 0 viewed</span></div>
-        <label style="max-width:620px">Tech Circular<select id="viewerSel" onchange="loadViewers(this.value)"></select></label>
+        <label style="max-width:620px">Tech Circular<select id="viewerSel" onchange="loadViewers(this.value,true)"></select></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn primary" onclick="downloadViewers()">Download Excel/CSV</button><button class="btn" onclick="saveViewersReport()">Save report to Google Drive</button><button class="btn" onclick="printViewers()">Print viewers list</button></div>
         <div id="viewerMsg"></div><div id="viewersMeta" class="muted small" style="margin:12px 0"></div>
         <table class="table"><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Opened On</th><th>Viewed On</th><th>Duration</th></tr></thead><tbody id="viewerRows"></tbody></table>
       </div></section>
       <section id="documents" class="hide"><div id="uploadCard" class="card"><h3>Upload a file</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><input type="file" id="uploadFile"><button class="btn primary" onclick="uploadDoc()">Upload</button></div><div id="uploadMsg"></div></div><div class="card"><h3>Available files</h3><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div></section>
       <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Queries</h3><div id="qList" class="muted">No queries.</div></div></section>
-      <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder(this.value)"></select></label><div id="remLoad" class="hint" style="margin-top:10px">Select a circular to load viewer status.</div></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button id="remSendBtn" class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
+      <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder(this.value,true)"></select></label><div id="remLoad" class="hint" style="margin-top:10px">Select a circular to load viewer status.</div></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button id="remSendBtn" class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
     </div></div></div>
 <div id="pdfModal" class="pdf-modal hide" onclick="if(event.target===this) closePdf()">
   <div class="pdf-box">
@@ -88,6 +88,7 @@ let current = null;
 let circulars = [], documents = [], queries = [];
 let viewerData = null;
 let reminderRequest = 0;
+let viewerRequest = 0;
 let pdfOpenState = null;
 let pdfTimer = null;
 
@@ -286,16 +287,29 @@ function renderDashboardCirculars(list){
 
 function openViewers(id){ show('viewers', id); }
 
-async function loadViewers(circularId){
+async function loadViewers(circularId, fromUser){
+  const req = ++viewerRequest;
+  const selected = circularId || $('viewerSel').value || '';
+  $('viewerMsg').innerHTML = '<div class="hint">⏳ Update in progress... Please wait while the selected circular data is being loaded.</div>';
+  $('viewerRows').innerHTML = '<tr><td colspan="7" class="muted">Loading...</td></tr>';
+  $('viewersMeta').textContent = 'Update in progress...';
+  if(fromUser) speak('Update in progress. Please wait.');
   try {
-    const data = await api('circularViewers',{circular_id: circularId || $('viewerSel').value || ''});
+    const data = await api('circularViewers',{circular_id: selected});
+    if(req !== viewerRequest) return;
     viewerData = data;
     $('viewerSel').innerHTML = data.circulars.map(c=>`<option value="${esc(c.id)}" ${data.selected && String(data.selected.id)===String(c.id)?'selected':''}>${esc(c.sl)}. ${esc(c.subject)}</option>`).join('');
     $('viewersCount').textContent = data.viewed_count + ' / ' + data.total + ' viewed';
-    $('viewersMeta').textContent = data.selected ? ('Updated as on ' + new Date().toLocaleString() + ' • ' + data.pending_count + ' pending') : '';
+    const selectedName = data.selected ? ((data.selected.sl ? data.selected.sl + '. ' : '') + data.selected.subject) : 'Selected option';
+    $('viewersMeta').textContent = data.selected ? ('Updated: ' + selectedName + ' • ' + data.pending_count + ' pending • ' + new Date().toLocaleString()) : '';
     $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">No viewers found.</td></tr>';
-    $('viewerMsg').innerHTML='';
-  } catch(e){ msg($('viewerMsg'), e.message); }
+    $('viewerMsg').innerHTML = `<div class="hint ok">✅ Updated. ${esc(selectedName)} loaded.</div>`;
+    if(fromUser) speak('Updated. Selected option from the menu has been loaded.');
+  } catch(e){
+    if(req !== viewerRequest) return;
+    msg($('viewerMsg'), e.message);
+    $('viewerRows').innerHTML = '<tr><td colspan="7" class="muted">Could not load.</td></tr>';
+  }
 }
 
 async function downloadViewers(){
@@ -355,7 +369,7 @@ function renderQueries(){
   $('qList').innerHTML = queries.length ? queries.map(q=>`<div class="query-item"><b>${esc(q.subject)}</b><div class="muted small">${esc(q.name)} (SAP ${esc(q.sap)}) • ${esc(q.posted_at||'')}</div><p>${esc(q.message)}</p></div>`).join('') : 'No queries.';
 }
 
-async function loadReminder(circularId){
+async function loadReminder(circularId, fromUser){
   if(current.role!=='admin') return;
   const req = ++reminderRequest;
   const selected = circularId || $('remSel').value || '';
@@ -364,15 +378,17 @@ async function loadReminder(circularId){
   $('remPending').innerHTML = '<p class="muted small">Loading...</p>';
   $('remSendBtn').disabled = true;
   $('remMsg').innerHTML = '';
+  if(fromUser) speak('Update in progress. Please wait.');
   try {
     const data = await api('reminderStatus',{circular_id:selected});
     if(req !== reminderRequest) return;
     $('remSel').innerHTML = data.circulars.map(c=>`<option value="${c.id}" ${data.selected && String(data.selected.id)===String(c.id)?'selected':''}>${esc(c.sl)}. ${esc(c.subject)}</option>`).join('');
     $('remRows').innerHTML = data.rows.map(r=>`<tr><td>${esc(r.name)}<br><span class="muted small">${esc(r.email||'')}</span></td><td>${esc(r.sap)}</td><td>${r.read?'<span class="pill success">Read</span>':'<span class="pill danger">Pending</span>'}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No viewers.</td></tr>';
     $('remPending').innerHTML = data.pending.length ? '<ul class="small">'+data.pending.map(p=>`<li>${esc(p.email||p.name)} (${esc(p.sap)})</li>`).join('')+'</ul>' : '<p class="muted small">All viewers have read this circular.</p>';
-    const name = data.selected ? (data.selected.sl ? data.selected.sl + '. ' : '') + data.selected.subject : 'Circular';
+    const name = data.selected ? (data.selected.sl ? data.selected.sl + '. ' : '') + data.selected.subject : 'Selected option';
     $('remLoad').innerHTML = `<span class="hint ok">Updated: ${esc(name)}</span>`;
     $('remSendBtn').disabled = !data.selected;
+    if(fromUser) speak('Updated. Selected option from the menu has been loaded.');
   } catch(e){
     if(req !== reminderRequest) return;
     $('remLoad').innerHTML = `<span class="hint err">Update failed: ${esc(e.message)}</span>`;
