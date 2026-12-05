@@ -55,6 +55,7 @@ function dispatch_(action, params, body) {
     case 'dashboard': return withAuth_(body, dashboard_);
     case 'listCirculars': return withAuth_(body, listCirculars_);
     case 'getCircularPdf': return withAuth_(body, getCircularPdf_);
+    case 'translate': return withAuth_(body, translate_);
     case 'circularViewers': return withAuth_(body, circularViewers_, ['admin']);
     case 'downloadViewers': return withAuth_(body, downloadViewers_, ['admin']);
     case 'saveViewersReport': return withAuth_(body, saveViewersReportAction_, ['admin']);
@@ -500,6 +501,22 @@ function getCircularPdf_(auth, body) {
     mime_type: blob.getContentType() || 'application/pdf',
     base64: Utilities.base64Encode(bytes)
   };
+}
+
+function translate_(auth, body) {
+  const text = String(body.text || '').trim();
+  if (!text) return { ok:true, text:'' };
+  const target = String(body.target || 'en').split('-')[0].toLowerCase();
+  const source = String(body.source || 'en').split('-')[0].toLowerCase();
+  if (!target || target === source) return { ok:true, text:text };
+  const max = 3500;
+  let out = '';
+  for (let i = 0; i < text.length; i += max) {
+    const part = text.slice(i, i + max);
+    const translated = LanguageApp.translate(part, source || 'en', target);
+    out += (out ? ' ' : '') + translated;
+  }
+  return { ok:true, text: out, target: target };
 }
 
 function listCirculars_(auth) {
