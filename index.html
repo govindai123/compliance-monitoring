@@ -347,6 +347,19 @@ function speakLong(text, opts){
   next();
 }
 
+async function translateText(text, targetLang){
+  const target = (targetLang || 'en').split('-')[0].toLowerCase();
+  if(!target || target === 'en') return text;
+  const chunks = String(text || '').match(/[\s\S]{1,2500}/g) || [];
+  let out = '';
+  for(let i=0; i<chunks.length; i++){
+    $('readerMsg').textContent = `⏳ Translating (${i+1}/${chunks.length})...`;
+    const res = await api('translate', {text: chunks[i], target: targetLang, source:'en'});
+    out += (out ? ' ' : '') + (res.text || '');
+  }
+  return out;
+}
+
 async function readAndListen(){
   if(!pdfOpenState || !pdfOpenState.id){ msg($('status'), 'Open a Tech Circular first.'); return; }
   const c = circulars.find(x=>x.id===pdfOpenState.id);
@@ -359,7 +372,11 @@ async function readAndListen(){
     const data = await api('getCircularPdf', {circular_id: c.id});
     const bodyText = await extractPdfText(data.base64);
     const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
-    const full = intro + (bodyText ? ' ' + bodyText : ' The PDF text could not be extracted. Please use Open in new tab.');
+    let full = intro + (bodyText ? ' ' + bodyText : ' The PDF text could not be extracted. Please use Open in new tab.');
+    if(!(lang || '').toLowerCase().startsWith('en')){
+      full = await translateText(full, lang);
+    }
+    $('readerMsg').textContent = 'Reading aloud...';
     speakLong(full, {lang, rate});
   } catch(e){
     $('readerMsg').textContent = '';
