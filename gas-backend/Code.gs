@@ -5,6 +5,7 @@
 
 const CONFIG = {
   SPREADSHEET_ID: '1tcQmhgu-7wp382GceBwwNB1pO_qm2OlC-1UupnGVyZs',
+  MASTER_SHEET_ID: 778458294,
   DRIVE_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
   TECH_CIRCULAR_FOLDER_ID: '1jOdzdoSZRamvYAlTOykLofLECtnebL0Z',
   APP_NAME: 'Compliance Monitoring',
@@ -46,6 +47,7 @@ function dispatch_(action, params, body) {
     case 'setup': return setup_();
     case 'syncUsers': return syncUsers_();
     case 'refreshUsers': return syncUsers_();
+    case 'sheetInfo': return sheetInfo_();
     case 'login': return login_(body);
     case 'logout': return logout_(body);
     case 'me': return me_(body);
@@ -121,6 +123,12 @@ function normText_(v) { return String(v === null || v === undefined ? '' : v).tr
 
 function findMasterSheet_() {
   const ss = ss_();
+  if (CONFIG.MASTER_SHEET_ID) {
+    const sheets = ss.getSheets();
+    for (let i = 0; i < sheets.length; i++) {
+      if (String(sheets[i].getSheetId()) === String(CONFIG.MASTER_SHEET_ID)) return sheets[i];
+    }
+  }
   const preferred = ['Master User', 'Master Users', 'Master Index', 'User Master', 'Users Master', 'Master'];
   for (let i = 0; i < preferred.length; i++) {
     const s = ss.getSheetByName(preferred[i]);
@@ -134,6 +142,21 @@ function findMasterSheet_() {
     if (headers.some(h => h.indexOf('sap') >= 0) && headers.some(h => h.indexOf('name') >= 0)) return s;
   }
   return null;
+}
+
+function sheetInfo_() {
+  const master = findMasterSheet_();
+  return {
+    ok: true,
+    master_sheet_id: CONFIG.MASTER_SHEET_ID || '',
+    master_name: master ? master.getName() : '',
+    master_gid: master ? master.getSheetId() : '',
+    sheets: ss_().getSheets().map(s => {
+      let headers = [];
+      try { headers = s.getRange(1, 1, 1, Math.max(1, s.getLastColumn())).getValues()[0].map(String); } catch (e) {}
+      return { name: s.getName(), gid: s.getSheetId(), rows: s.getLastRow(), headers: headers };
+    })
+  };
 }
 
 function masterUsers_() {
@@ -150,6 +173,7 @@ function masterUsers_() {
     else if (h.indexOf('role') >= 0 && col.role === undefined) col.role = i;
   });
   if (col.sap === undefined) return { sheet: sheet, users: [] };
+  if (col.role === undefined) col.role = 3; // Column D = Role when the header is not labelled "Role".
   const users = [];
   values.slice(1).forEach(r => {
     const sap = cleanSap_(r[col.sap]);
@@ -266,10 +290,12 @@ function syncUsers_() {
     ok: true,
     synced: true,
     source: master.sheet.getName(),
+    source_gid: master.sheet.getSheetId(),
     total: keep.length,
     added: added,
     updated: keep.length - added,
-    removed: removed
+    removed: removed,
+    users: keep.map(u => ({ sap: u.sap, name: u.name, role: u.role }))
   };
 }
 
