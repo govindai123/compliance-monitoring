@@ -61,7 +61,7 @@
         <label style="max-width:620px">Tech Circular<select id="viewerSel" onchange="loadViewers(this.value)"></select></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn primary" onclick="downloadViewers()">Download Excel/CSV</button><button class="btn" onclick="saveViewersReport()">Save report to Google Drive</button><button class="btn" onclick="printViewers()">Print viewers list</button></div>
         <div id="viewerMsg"></div><div id="viewersMeta" class="muted small" style="margin:12px 0"></div>
-        <table class="table"><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Viewed On</th></tr></thead><tbody id="viewerRows"></tbody></table>
+        <table class="table"><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Opened On</th><th>Viewed On</th><th>Duration</th></tr></thead><tbody id="viewerRows"></tbody></table>
       </div></section>
       <section id="documents" class="hide"><div id="uploadCard" class="card"><h3>Upload a file</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><input type="file" id="uploadFile"><button class="btn primary" onclick="uploadDoc()">Upload</button></div><div id="uploadMsg"></div></div><div class="card"><h3>Available files</h3><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div></section>
       <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Queries</h3><div id="qList" class="muted">No queries.</div></div></section>
@@ -70,8 +70,11 @@
 <div id="pdfModal" class="pdf-modal hide" onclick="if(event.target===this) closePdf()">
   <div class="pdf-box">
     <div class="pdf-head">
-      <h3 id="pdfTitle">Tech Circular</h3>
-      <div style="display:flex;gap:8px"><a id="pdfOpen" class="btn small" href="#" target="_blank" rel="noopener">Open in new tab</a><button class="btn small" type="button" onclick="closePdf()">Close</button></div>
+      <div>
+        <h3 id="pdfTitle">Tech Circular</h3>
+        <div id="pdfReadStatus" class="muted small">Keep this circular open for at least 2 minutes to mark as Viewed, Read and Understood.</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:flex-start"><a id="pdfOpen" class="btn small" href="#" target="_blank" rel="noopener">Open in new tab</a><button class="btn small" type="button" onclick="closePdf()">Close</button></div>
     </div>
     <iframe id="pdfFrame" class="pdf-frame" title="Tech Circular PDF"></iframe>
   </div>
@@ -85,6 +88,8 @@ let current = null;
 let circulars = [], documents = [], queries = [];
 let viewerData = null;
 let reminderRequest = 0;
+let pdfOpenState = null;
+let pdfTimer = null;
 
 function esc(s=''){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
 function msg(el, t, kind='err'){ el.innerHTML = `<div class="hint ${kind}">${esc(t)}</div>`; }
@@ -196,14 +201,23 @@ function show(screen, circularId){
   if(screen==='viewers' && current.role==='admin') loadViewers(circularId || '');
 }
 
+function statusPill(status){
+  if(status === 'Viewed, Read and Understood') return '<span class="pill success">Viewed, Read and Understood</span>';
+  if(status === 'Opened but not read') return '<span class="pill warning">Opened but not read</span>';
+  return '<span class="pill warning">Not Viewed</span>';
+}
+
 function renderCirculars(){
   $('circCount').textContent = circulars.length + ' circulars';
   $('circRows').innerHTML = circulars.map(c=>{
-    const status = current.role==='viewer' ? (c.read_by_me?'<span class="pill success">Read & Signed</span>':'<span class="pill warning">Not read</span>') : `<a onclick="openViewers('${c.id}')" title="Open viewers list"><span class="pill">${c.read_count} viewer(s)</span></a>`;
+    const status = current.role==='viewer'
+      ? statusPill(c.my_status || (c.read_by_me ? 'Viewed, Read and Understood' : 'Not Viewed'))
+      : `<a onclick="openViewers('${c.id}')" title="Open viewers list"><span class="pill">${c.read_count} viewer(s)</span></a>`;
     const subj = `<a onclick="openCirc('${c.id}')" title="${c.pdf_url?'Open Tech Circular PDF':'PDF not found in Drive folder'}">${esc(c.subject)}</a>`;
     return `<tr><td>${esc(c.sl)}</td><td>${subj}</td><td>${esc(c.date||'')}</td><td>${esc(c.applicability||'')}</td><td>${status}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">No circulars found.</td></tr>';
 }
+
 async function openCirc(id){
   const c=circulars.find(x=>x.id===id);
   if(!c) return;
@@ -216,11 +230,51 @@ async function openCirc(id){
   $('pdfFrame').src = preview;
   $('pdfOpen').href = c.pdf_url;
   $('pdfModal').classList.remove('hide');
-  if(current.role==='viewer'){ try{ await api('markRead',{circular_id:id}); await refreshAll(); } catch(e){ alert(e.message); } }
+
+  if(pdfTimer){ clearInterval(pdfTimer); pdfTimer = null; }
+  pdfOpenState = { id, startedAt: Date.now(), markedRead: false };
+  $('pdfReadStatus').innerHTML = current.role === 'viewer'
+    ? '⏳ Circular opened. Keep it open for at least 2 minutes to mark as <b>Viewed, Read and Understood</b>.'
+    : 'Preview mode.';
+
+  if(current.role !== 'viewer') return;
+
+  try { await api('markOpened',{circular_id:id}); } catch(e) { $('pdfReadStatus').innerHTML = `<span class="hint err">${esc(e.message)}</span>`; }
+  await refreshAll().catch(()=>{});
+
+  const tick = async () => {
+    if(!pdfOpenState || pdfOpenState.id !== id) return;
+    const elapsed = Math.floor((Date.now() - pdfOpenState.startedAt) / 1000);
+    const remaining = 120 - elapsed;
+    if(remaining > 0){
+      $('pdfReadStatus').innerHTML = `⏳ Opened but not read. Keep this circular open for ${remaining} more second(s). Status will change to <b>Viewed, Read and Understood</b> after 2 minutes.`;
+      return;
+    }
+    if(pdfOpenState.markedRead) return;
+    pdfOpenState.markedRead = true;
+    try {
+      await api('markRead',{circular_id:id, duration_seconds: Math.max(120, elapsed)});
+      $('pdfReadStatus').innerHTML = '<span class="hint ok">✅ Viewed, Read and Understood. Status updated.</span>';
+      await refreshAll();
+    } catch(e) {
+      pdfOpenState.markedRead = false;
+      $('pdfReadStatus').innerHTML = `<span class="hint err">${esc(e.message)}</span>`;
+    }
+  };
+  await tick();
+  pdfTimer = setInterval(tick, 1000);
 }
-function closePdf(){
+
+async function closePdf(){
+  const state = pdfOpenState;
+  if(pdfTimer){ clearInterval(pdfTimer); pdfTimer = null; }
+  pdfOpenState = null;
   $('pdfModal').classList.add('hide');
   $('pdfFrame').src = '';
+  if(state && current && current.role === 'viewer' && !state.markedRead){
+    $('status').innerHTML = '<span class="hint err">Circular closed before 2 minutes. Status remains: Opened but not read.</span>';
+    await refreshAll().catch(()=>{});
+  }
 }
 
 function renderDashboardCirculars(list){
@@ -239,7 +293,7 @@ async function loadViewers(circularId){
     $('viewerSel').innerHTML = data.circulars.map(c=>`<option value="${esc(c.id)}" ${data.selected && String(data.selected.id)===String(c.id)?'selected':''}>${esc(c.sl)}. ${esc(c.subject)}</option>`).join('');
     $('viewersCount').textContent = data.viewed_count + ' / ' + data.total + ' viewed';
     $('viewersMeta').textContent = data.selected ? ('Updated as on ' + new Date().toLocaleString() + ' • ' + data.pending_count + ' pending') : '';
-    $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${r.read?'<span class="pill success">Viewed</span>':'<span class="pill warning">Pending</span>'}</td><td>${esc(r.viewed_at||'')}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">No viewers found.</td></tr>';
+    $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">No viewers found.</td></tr>';
     $('viewerMsg').innerHTML='';
   } catch(e){ msg($('viewerMsg'), e.message); }
 }
@@ -271,10 +325,10 @@ async function saveViewersReport(){
 
 function printViewers(){
   if(!viewerData || !viewerData.selected){ alert('Load a circular first.'); return; }
-  const rows = viewerData.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${r.read?'Viewed':'Pending'}</td><td>${esc(r.viewed_at||'')}</td></tr>`).join('');
+  const rows = viewerData.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${esc(r.duration_seconds? r.duration_seconds+' sec':'')}</td></tr>`).join('');
   const w = window.open('', '_blank');
   if(!w){ alert('Allow pop-ups to print the viewers list.'); return; }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Viewers - ${esc(viewerData.selected.subject)}</title><style>body{font:13px/1.4 Arial,sans-serif;padding:24px}h1{font-size:18px;margin:0 0 6px}h2{font-size:14px;margin:0 0 14px;color:#555}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:7px;text-align:left}th{background:#eee}@media print{body{padding:0}}</style></head><body><h1>Tech Circular: ${esc(viewerData.selected.subject)}</h1><h2>Updated as on: ${esc(new Date().toLocaleString())} • ${viewerData.viewed_count} viewed / ${viewerData.total} total</h2><table><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Viewed On</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No viewers.</td></tr>'}</tbody></table></body></html>`);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Viewers - ${esc(viewerData.selected.subject)}</title><style>body{font:13px/1.4 Arial,sans-serif;padding:24px}h1{font-size:18px;margin:0 0 6px}h2{font-size:14px;margin:0 0 14px;color:#555}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:7px;text-align:left;font-size:12px}th{background:#eee}@media print{body{padding:0}}</style></head><body><h1>Tech Circular: ${esc(viewerData.selected.subject)}</h1><h2>Updated as on: ${esc(new Date().toLocaleString())} • ${viewerData.viewed_count} viewed / ${viewerData.total} total</h2><table><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Opened On</th><th>Viewed On</th><th>Duration</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No viewers.</td></tr>'}</tbody></table></body></html>`);
   w.document.close(); w.focus(); setTimeout(()=>w.print(), 300);
 }
 
