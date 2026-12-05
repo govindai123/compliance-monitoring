@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compliance Monitoring - WB, AIESL, Delhi</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
   :root{--navy:#0f2540;--blue:#2563eb;--bg:#f3f6fa;--line:#e5e9f0;--text:#1f2937;--muted:#6b7280}
   *{box-sizing:border-box}body{margin:0;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text)}
@@ -33,6 +34,10 @@
   .pdf-box{width:min(1150px,100%);height:min(92vh,920px);background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 25px 80px rgba(0,0,0,.35)}
   .pdf-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:#f8fafc}
   .pdf-head h3{margin:0;font-size:15px}.pdf-frame{flex:1;width:100%;border:0;background:#fff}
+  .reader-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;padding:10px 16px;border-bottom:1px solid var(--line);background:#fff}
+  .reader-bar label{font-size:12px;color:#334155;font-weight:600}
+  .reader-bar select,.reader-bar input[type=range]{padding:7px 8px;border:1px solid #cfd8e3;border-radius:8px;font:inherit}
+  .reader-bar .speed-wrap{min-width:170px}
   @media(max-width:900px){.auth-shell,.two-col{grid-template-columns:1fr}.sidebar{width:68px;flex-basis:68px}.nav a{font-size:0}.pdf-modal{padding:8px}.pdf-box{height:94vh}}
   </style>
 </head>
@@ -76,6 +81,27 @@
       </div>
       <div style="display:flex;gap:8px;align-items:flex-start"><a id="pdfOpen" class="btn small" href="#" target="_blank" rel="noopener">Open in new tab</a><button class="btn small" type="button" onclick="closePdf()">Close</button></div>
     </div>
+    <div class="reader-bar">
+      <button class="btn primary small" type="button" onclick="readAndListen()">Read & Listen</button>
+      <button class="btn danger small" type="button" onclick="stopReading()">Stop</button>
+      <label>Language
+        <select id="ttsLang">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">Hindi</option>
+          <option value="mr-IN">Marathi</option>
+          <option value="gu-IN">Gujarati</option>
+          <option value="ta-IN">Tamil</option>
+          <option value="te-IN">Telugu</option>
+          <option value="kn-IN">Kannada</option>
+          <option value="bn-IN">Bengali</option>
+          <option value="en-US">English (US)</option>
+        </select>
+      </label>
+      <label class="speed-wrap">Speed: <span id="ttsRateVal">0.9</span>x
+        <input id="ttsRate" type="range" min="0.5" max="1.5" step="0.1" value="0.9" oninput="$('ttsRateVal').textContent=this.value">
+      </label>
+      <span id="readerMsg" class="muted small"></span>
+    </div>
     <iframe id="pdfFrame" class="pdf-frame" title="Tech Circular PDF"></iframe>
   </div>
 </div>
@@ -95,18 +121,23 @@ let pdfTimer = null;
 function esc(s=''){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
 function msg(el, t, kind='err'){ el.innerHTML = `<div class="hint ${kind}">${esc(t)}</div>`; }
 
-function speak(text){
+function speak(text, opts={}){
   try {
     if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-IN';
-    u.rate = 0.9;
+    u.lang = opts.lang || 'en-IN';
+    u.rate = opts.rate || 0.9;
     u.pitch = 1;
     u.volume = 1;
     window.speechSynthesis.resume();
     window.speechSynthesis.speak(u);
   } catch(e) {}
+}
+
+function stopReading(){
+  try { if(window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e) {}
+  $('readerMsg').textContent = 'Stopped.';
 }
 
 function firstLoginVoice(){
@@ -274,7 +305,70 @@ async function openCirc(id){
   pdfTimer = setInterval(tick, 1000);
 }
 
+function b64ToUint8(b64){
+  const bin = atob((b64||'').replace(/\s/g,''));
+  const out = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+  return out;
+}
+
+async function extractPdfText(base64){
+  if(!window.pdfjsLib) throw new Error('PDF reader library did not load.');
+  if(window.pdfjsLib.GlobalWorkerOptions) window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const data = b64ToUint8(base64);
+  const pdf = await window.pdfjsLib.getDocument({data}).promise;
+  let text = '';
+  const maxPages = Math.min(pdf.numPages, 25);
+  for(let p=1;p<=maxPages;p++){
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const pageText = content.items.map(it => it.str || '').join(' ').replace(/\s+/g,' ').trim();
+    if(pageText) text += (text ? '\n\n' : '') + 'Page ' + p + '. ' + pageText;
+  }
+  return text.trim();
+}
+
+function speakLong(text, opts){
+  stopReading();
+  if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') { alert('Speech is not supported in this browser.'); return; }
+  const parts = String(text||'').replace(/\s+/g,' ').trim().match(/.{1,700}(\s|$)/g) || [];
+  let i = 0;
+  $('readerMsg').textContent = 'Reading aloud...';
+  const next = () => {
+    if(i >= parts.length){ $('readerMsg').textContent = 'Finished reading.'; return; }
+    const u = new SpeechSynthesisUtterance(parts[i++]);
+    u.lang = opts.lang || 'en-IN';
+    u.rate = opts.rate || 0.9;
+    u.pitch = 1; u.volume = 1;
+    u.onend = next;
+    u.onerror = () => { $('readerMsg').textContent = 'Could not read this text in the selected language.'; };
+    window.speechSynthesis.speak(u);
+  };
+  next();
+}
+
+async function readAndListen(){
+  if(!pdfOpenState || !pdfOpenState.id){ msg($('status'), 'Open a Tech Circular first.'); return; }
+  const c = circulars.find(x=>x.id===pdfOpenState.id);
+  if(!c){ alert('Circular not found.'); return; }
+  const lang = $('ttsLang').value || 'en-IN';
+  const rate = parseFloat($('ttsRate').value || '0.9') || 0.9;
+  $('readerMsg').textContent = '⏳ Preparing text to read...';
+  speak('Please wait. Preparing the circular for reading.', {lang:'en-IN', rate:0.95});
+  try {
+    const data = await api('getCircularPdf', {circular_id: c.id});
+    const bodyText = await extractPdfText(data.base64);
+    const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
+    const full = intro + (bodyText ? ' ' + bodyText : ' The PDF text could not be extracted. Please use Open in new tab.');
+    speakLong(full, {lang, rate});
+  } catch(e){
+    $('readerMsg').textContent = '';
+    alert(e.message || 'Could not read this circular.');
+  }
+}
+
 async function closePdf(){
+  stopReading();
   const state = pdfOpenState;
   if(pdfTimer){ clearInterval(pdfTimer); pdfTimer = null; }
   pdfOpenState = null;
