@@ -121,12 +121,33 @@ let pdfTimer = null;
 function esc(s=''){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
 function msg(el, t, kind='err'){ el.innerHTML = `<div class="hint ${kind}">${esc(t)}</div>`; }
 
+function getVoices(){
+  try { return window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : []; } catch(e) { return []; }
+}
+function pickVoice(lang){
+  const voices = getVoices();
+  const l = String(lang||'en-IN').toLowerCase();
+  const base = l.split('-')[0];
+  return voices.find(v => String(v.lang||'').toLowerCase() === l)
+      || voices.find(v => String(v.lang||'').toLowerCase().replace('_','-') === l)
+      || voices.find(v => String(v.lang||'').toLowerCase().startsWith(base))
+      || null;
+}
+function ensureVoices(){
+  try { if(window.speechSynthesis) window.speechSynthesis.getVoices(); } catch(e) {}
+}
+if('speechSynthesis' in window){
+  try { window.speechSynthesis.onvoiceschanged = ensureVoices; ensureVoices(); } catch(e) {}
+}
+
 function speak(text, opts={}){
   try {
     if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = opts.lang || 'en-IN';
+    const v = pickVoice(u.lang);
+    if(v) u.voice = v;
     u.rate = opts.rate || 0.9;
     u.pitch = 1;
     u.volume = 1;
@@ -137,7 +158,7 @@ function speak(text, opts={}){
 
 function stopReading(){
   try { if(window.speechSynthesis) window.speechSynthesis.cancel(); } catch(e) {}
-  $('readerMsg').textContent = 'Stopped.';
+  const m = $('readerMsg'); if(m) m.textContent = 'Stopped.';
 }
 
 function firstLoginVoice(){
@@ -333,15 +354,21 @@ function speakLong(text, opts){
   if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') { alert('Speech is not supported in this browser.'); return; }
   const parts = String(text||'').replace(/\s+/g,' ').trim().match(/.{1,700}(\s|$)/g) || [];
   let i = 0;
-  $('readerMsg').textContent = 'Reading aloud...';
+  const voice = pickVoice(opts.lang || 'en-IN');
+  if(!voice && !String(opts.lang||'').toLowerCase().startsWith('en')){
+    $('readerMsg').textContent = 'No voice installed for selected language on this device. Text was translated; install a system voice for this language to hear it.';
+  } else {
+    $('readerMsg').textContent = 'Reading aloud...';
+  }
   const next = () => {
-    if(i >= parts.length){ $('readerMsg').textContent = 'Finished reading.'; return; }
+    if(i >= parts.length){ if($('readerMsg').textContent === 'Reading aloud...') $('readerMsg').textContent = 'Finished reading.'; return; }
     const u = new SpeechSynthesisUtterance(parts[i++]);
     u.lang = opts.lang || 'en-IN';
+    if(voice) u.voice = voice;
     u.rate = opts.rate || 0.9;
     u.pitch = 1; u.volume = 1;
     u.onend = next;
-    u.onerror = () => { $('readerMsg').textContent = 'Could not read this text in the selected language.'; };
+    u.onerror = () => { $('readerMsg').textContent = 'Could not read this text in the selected language on this device.'; };
     window.speechSynthesis.speak(u);
   };
   next();
