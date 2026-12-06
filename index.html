@@ -238,20 +238,10 @@ async function init(){
     $('cfgBanner').textContent = 'Set your Apps Script Web App URL by opening with ?api=https://script.google.com/macros/s/.../exec';
     $('cfgBanner').classList.remove('hide');
   }
+  // Security: never auto-open dashboard from a stored session.
+  // User must always enter SAP + password and click Login.
+  token=''; current=null; localStorage.removeItem('cm_token');
   showLogin();
-  if(token){
-    try {
-      const me = await api('me');
-      current = me.user;
-      if(!current || current.must_change_password === true || String(current.must_change_password) === 'true'){
-        token=''; current=null; localStorage.removeItem('cm_token');
-        showLogin();
-        return;
-      }
-      entered();
-      return;
-    } catch(e){ token=''; current=null; localStorage.removeItem('cm_token'); showLogin(); }
-  }
 }
 async function login(){
   $('loginMsg').innerHTML='';
