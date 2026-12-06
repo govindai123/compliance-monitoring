@@ -83,6 +83,7 @@
     </div>
     <div class="reader-bar">
       <button class="btn primary small" type="button" onclick="readAndListen()">Read & Listen</button>
+      <button class="btn small" type="button" onclick="showTranslatedText()">Show Text</button>
       <button class="btn danger small" type="button" onclick="stopReading()">Stop</button>
       <label>Language
         <select id="ttsLang">
@@ -100,7 +101,12 @@
       <label class="speed-wrap">Speed: <span id="ttsRateVal">0.9</span>x
         <input id="ttsRate" type="range" min="0.5" max="1.5" step="0.1" value="0.9" oninput="$('ttsRateVal').textContent=this.value">
       </label>
+      <button class="btn small" type="button" onclick="toggleReaderText()">Hide/Show Text</button>
       <span id="readerMsg" class="muted small"></span>
+    </div>
+    <div id="readerTextWrap" class="hide" style="padding:10px 16px;border-bottom:1px solid var(--line);background:#fcfcfd;max-height:180px;overflow:auto">
+      <div class="muted small" style="margin-bottom:6px">Translated/read text (select language, then click Read & Listen or Show Text):</div>
+      <div id="readerText" style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:#1f2937"></div>
     </div>
     <iframe id="pdfFrame" class="pdf-frame" title="Tech Circular PDF"></iframe>
   </div>
@@ -387,6 +393,40 @@ async function translateText(text, targetLang){
   return out;
 }
 
+async function getCircularReadText(c, lang){
+  const data = await api('getCircularPdf', {circular_id: c.id});
+  const bodyText = await extractPdfText(data.base64);
+  const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
+  let full = intro + (bodyText ? ' ' + bodyText : ' The PDF text could not be extracted. Please use Open in new tab.');
+  if(!(lang || '').toLowerCase().startsWith('en')){
+    full = await translateText(full, lang);
+  }
+  return full;
+}
+
+function toggleReaderText(){
+  const w = $('readerTextWrap');
+  if(!w) return;
+  w.classList.toggle('hide');
+}
+
+async function showTranslatedText(){
+  if(!pdfOpenState || !pdfOpenState.id){ msg($('status'), 'Open a Tech Circular first.'); return; }
+  const c = circulars.find(x=>x.id===pdfOpenState.id);
+  if(!c){ alert('Circular not found.'); return; }
+  const lang = $('ttsLang').value || 'en-IN';
+  $('readerMsg').textContent = '⏳ Preparing translated text...';
+  try {
+    const full = await getCircularReadText(c, lang);
+    $('readerText').textContent = full;
+    $('readerTextWrap').classList.remove('hide');
+    $('readerMsg').textContent = 'Translated text ready.';
+  } catch(e){
+    $('readerMsg').textContent = '';
+    alert(e.message || 'Could not prepare text.');
+  }
+}
+
 async function readAndListen(){
   if(!pdfOpenState || !pdfOpenState.id){ msg($('status'), 'Open a Tech Circular first.'); return; }
   const c = circulars.find(x=>x.id===pdfOpenState.id);
@@ -396,13 +436,9 @@ async function readAndListen(){
   $('readerMsg').textContent = '⏳ Preparing text to read...';
   speak('Please wait. Preparing the circular for reading.', {lang:'en-IN', rate:0.95});
   try {
-    const data = await api('getCircularPdf', {circular_id: c.id});
-    const bodyText = await extractPdfText(data.base64);
-    const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
-    let full = intro + (bodyText ? ' ' + bodyText : ' The PDF text could not be extracted. Please use Open in new tab.');
-    if(!(lang || '').toLowerCase().startsWith('en')){
-      full = await translateText(full, lang);
-    }
+    const full = await getCircularReadText(c, lang);
+    $('readerText').textContent = full;
+    $('readerTextWrap').classList.remove('hide');
     $('readerMsg').textContent = 'Reading aloud...';
     speakLong(full, {lang, rate});
   } catch(e){
@@ -418,6 +454,9 @@ async function closePdf(){
   pdfOpenState = null;
   $('pdfModal').classList.add('hide');
   $('pdfFrame').src = '';
+  const rt = $('readerText'); if(rt) rt.textContent = '';
+  const rw = $('readerTextWrap'); if(rw) rw.classList.add('hide');
+  const rm = $('readerMsg'); if(rm) rm.textContent = '';
   if(state && current && current.role === 'viewer' && !state.markedRead){
     $('status').innerHTML = '<span class="hint err">Circular closed before 2 minutes. Status remains: Opened but not read.</span>';
     await refreshAll().catch(()=>{});
