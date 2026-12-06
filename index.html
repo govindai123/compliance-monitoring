@@ -39,16 +39,19 @@
   .reader-bar select,.reader-bar input[type=range]{padding:7px 8px;border:1px solid #cfd8e3;border-radius:8px;font:inherit}
   .reader-bar .speed-wrap{min-width:170px}
   .menu-btn{display:none}
-  .mobile-nav{display:none;width:100%;padding:10px 12px;border-radius:8px;border:1px solid #d5deea;background:#fff;font:inherit;color:var(--text)}
+  .mobile-nav{display:none;margin:0 14px 10px 14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+  .mobile-nav-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+  .mobile-nav-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .mobile-nav .tab-btn{width:100%;justify-content:center;padding:10px 8px;font-size:13px}
+  .mobile-nav .tab-btn.active{background:var(--blue);color:#fff;border-color:var(--blue)}
   .table-wrap{overflow:auto}
   @media(max-width:900px){
     .auth-shell,.two-col{grid-template-columns:1fr}
     .app-shell{flex-direction:column}
     .sidebar{width:100%;flex-basis:auto;padding:14px 16px;position:sticky;top:0;z-index:20}
     .sidebar-brand{margin-bottom:10px}
-    .menu-btn{display:inline-flex;margin-bottom:10px}
-    .nav{display:none}.nav.open{display:block}
-    .nav a{font-size:14px}
+    .menu-btn{display:none}
+    .nav{display:none}
     .main{min-width:0;width:100%}
     .content{padding:14px}
     .topbar{padding:12px 14px;flex-direction:column;align-items:flex-start}
@@ -57,7 +60,7 @@
     .pdf-modal{padding:8px}.pdf-box{height:94vh}
     .pdf-head{flex-direction:column;align-items:flex-start}
     .reader-bar{padding:10px}
-    .mobile-nav{display:block;margin:0 14px 10px 14px;width:calc(100% - 28px)}
+    .mobile-nav{display:block}
   }
   @media(max-width:560px){.stat-grid{grid-template-columns:1fr}.auth-brand{padding:28px 20px}.auth-panel{padding:20px}.form-stack{max-width:none}}
   </style>
@@ -82,14 +85,17 @@
     <div class="sidebar-foot"><span id="roleBadge" class="role-badge"></span><div style="margin-top:14px"><a onclick="logout()" style="color:#b9cbe2">Logout</a></div></div></aside>
   <div class="main"><div class="banner">Frontend on GitHub Pages. Backend on Google Apps Script + Google Sheets. <span class="small">API: <code id="apiLabel"></code></span></div>
     <div class="topbar"><div><span class="muted small">Home / <span id="crumb">Dashboard</span></span><h2 id="pageTitle">Dashboard</h2></div><div><strong id="userName"></strong> <span class="muted small" id="userSap"></span></div></div>
-    <select id="mobileNav" class="mobile-nav" onchange="if(this.value) show(this.value)">
-      <option value="dashboard">Dashboard</option>
-      <option value="circular">Tech Circular</option>
-      <option value="viewers">Viewers</option>
-      <option value="documents">Documents</option>
-      <option value="query">Query</option>
-      <option value="reminder">Send Reminder</option>
-    </select>
+    <div id="mobileNav" class="mobile-nav">
+      <div class="mobile-nav-head"><strong>Menu</strong><button class="btn small" type="button" onclick="goBackTab()">? Back</button></div>
+      <div class="mobile-nav-grid">
+        <button class="btn tab-btn mobile-tab" data-screen="dashboard" onclick="show('dashboard')">Dashboard</button>
+        <button class="btn tab-btn mobile-tab" data-screen="circular" onclick="show('circular')">Tech Circular</button>
+        <button class="btn tab-btn mobile-tab" data-screen="viewers" onclick="show('viewers')">Viewers</button>
+        <button class="btn tab-btn mobile-tab" data-screen="documents" onclick="show('documents')">Documents</button>
+        <button class="btn tab-btn mobile-tab" data-screen="query" onclick="show('query')">Query</button>
+        <button class="btn tab-btn mobile-tab" data-screen="reminder" onclick="show('reminder')">Send Reminder</button>
+      </div>
+    </div>
     <div class="content">
       <section id="dashboard"><h3 id="welcome"></h3><div class="stat-grid"><div class="stat-card"><strong id="sCirc">0</strong><span class="muted small">Tech Circulars</span></div><div class="stat-card"><strong id="sDocs">0</strong><span class="muted small">Documents</span></div><div class="stat-card"><strong id="sQueries">0</strong><span class="muted small">Queries</span></div><div class="stat-card"><strong id="sUnread">0</strong><span class="muted small">Pending to read</span></div><div class="stat-card"><strong id="sViewers">0</strong><span class="muted small">Viewers</span></div></div><div class="card"><div class="card-head"><h3>Viewer status by Tech Circular</h3><span class="pill" id="dashViewerTotal">0 viewers</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Viewed</th><th>Pending</th><th>Action</th></tr></thead><tbody id="dashCircRows"></tbody></table></div><div class="card"><h3>Status</h3><div id="status" class="small muted"></div></div></section>
       <section id="circular" class="hide"><div class="card"><div class="card-head"><h3>Index of Tech Circulars</h3><span class="pill" id="circCount">0</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Date</th><th>Applicability</th><th>Status</th></tr></thead><tbody id="circRows"></tbody></table></div></section>
@@ -281,7 +287,7 @@ async function entered(){
   $('nav-viewers').classList.toggle('hide', current.role!=='admin');
   $('uploadCard').classList.toggle('hide', current.role!=='admin');
   $('queryFormCard').classList.toggle('hide', current.role!=='viewer');
-  Array.from($('mobileNav').options).forEach(o=>{ if(o.value==='reminder'||o.value==='viewers') o.hidden = current.role!=='admin'; if(o.value==='query') o.hidden = current.role!=='viewer'; });
+  document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers') ? current.role!=='admin' : (v==='query' ? current.role!=='viewer' : false); btn.classList.toggle('hide', hide); });
   $('welcome').textContent='Welcome, '+current.name;
   $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait while latest data is being loaded.</span>';
   show('dashboard');
@@ -301,15 +307,21 @@ async function refreshAll(){
   } catch(e){ $('status').innerHTML = `<span class="hint err">Update failed: ${esc(e.message)}</span>`; }
 }
 
+let navHistory = ['dashboard'];
 function toggleMenu(){ const n=$('mainNav'); if(n) n.classList.toggle('open'); }
-function show(screen, circularId){
+function goBackTab(){
+  if(navHistory.length > 1){ navHistory.pop(); show(navHistory[navHistory.length-1], null, true); }
+  else { show('dashboard', null, true); }
+}
+function show(screen, circularId, fromBack){
   ['dashboard','circular','viewers','documents','query','reminder'].forEach(s=>$(s).classList.add('hide'));
   $(screen).classList.remove('hide');
   const titles={dashboard:'Dashboard',circular:'Tech Circular',viewers:'Circular Viewers',documents:'Documents',query:'Queries',reminder:'Send Reminder'};
   $('pageTitle').textContent=titles[screen]; $('crumb').textContent=titles[screen];
   ['dashboard','circular','viewers','documents','query','reminder'].forEach(s=>$('nav-'+s).classList.remove('active'));
   if($('nav-'+screen)) $('nav-'+screen).classList.add('active');
-  const mn=$('mobileNav'); if(mn) mn.value = screen;
+  document.querySelectorAll('.mobile-tab').forEach(btn=>btn.classList.toggle('active', btn.dataset.screen===screen));
+  if(!fromBack){ if(navHistory[navHistory.length-1] !== screen) navHistory.push(screen); }
   const nav=$('mainNav'); if(nav && window.innerWidth <= 900) nav.classList.remove('open');
   if(screen==='viewers' && current.role==='admin') loadViewers(circularId || '');
 }
