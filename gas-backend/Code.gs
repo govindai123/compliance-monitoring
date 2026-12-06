@@ -362,9 +362,20 @@ function withAuth_(body, fn, roles) { const auth = getSessionUser_(body.token); 
 function login_(body) {
   const user = getUserBySap_(body.sap);
   if (!user) return {ok:false,error:'SAP number not found.'};
-  if (hash_(String(body.password||''), String(user.salt)) !== String(user.password_hash)) return {ok:false,error:'Incorrect password.'};
+  const inputHash = hash_(String(body.password||''), String(user.salt));
+  if (inputHash !== String(user.password_hash)) return {ok:false,error:'Incorrect password.'};
+  const isDefault = inputHash === hash_(CONFIG.INITIAL_PASSWORD, String(user.salt));
+  if (isDefault) {
+    const stored = matchStored_(user, rows_(SHEETS.USERS));
+    if (stored) updateRow_(SHEETS.USERS, stored._row, { must_change_password: true, changed_at: '' });
+    user.must_change_password = true;
+    user.changed_at = '';
+  }
   materializeUser_(user);
   const fresh = getUserBySap_(user.sap) || user;
+  if (isDefault || fresh.must_change_password === true || String(fresh.must_change_password) === 'true' || (!String(fresh.changed_at||'').trim() && String(fresh.must_change_password).toLowerCase() !== 'false')) {
+    fresh.must_change_password = true;
+  }
   return {ok:true, token:createSession_(fresh.sap), user:userPublic_(fresh)};
 }
 function forgotPassword_(body) {
