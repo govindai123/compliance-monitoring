@@ -243,6 +243,14 @@ async function init(){
   token=''; current=null; localStorage.removeItem('cm_token');
   showLogin();
 }
+function showLogin(){
+  $('loginScreen').classList.remove('hide');
+  $('passwordScreen').classList.add('hide');
+  $('appScreen').classList.add('hide');
+  document.body.classList.remove('mobile-show-menu','mobile-show-content');
+  $('loginMsg').innerHTML='';
+  $('passMsg').innerHTML='';
+}
 async function login(){
   $('loginMsg').innerHTML='';
   const sap = $('sap').value.trim();
