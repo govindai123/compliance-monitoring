@@ -47,25 +47,30 @@
   .mobile-top-actions{display:none;margin:0 14px 10px 14px}
   .table-wrap{overflow:auto}
   @media(max-width:900px){
+    html,body{overflow-x:hidden}
     .auth-shell,.two-col{grid-template-columns:1fr}
-    .app-shell{flex-direction:column}
-    .sidebar{width:100%;flex-basis:auto;padding:14px 16px;position:sticky;top:0;z-index:20}
-    .sidebar-brand{margin-bottom:10px}
+    .app-shell{flex-direction:column;min-height:auto}
+    .sidebar{width:100%;flex-basis:auto;padding:12px 14px;position:relative;top:auto;z-index:20}
+    .sidebar-brand{margin-bottom:0}
+    .sidebar-foot{margin-top:10px}
     .menu-btn{display:none}
     .nav{display:none}
-    .main{min-width:0;width:100%}
-    .content{padding:14px}
+    .main{min-width:0;width:100%;overflow-x:hidden}
+    .content{padding:12px}
     .topbar{padding:12px 14px;flex-direction:column;align-items:flex-start}
-    .table{min-width:640px}
+    .card{padding:14px;overflow-x:hidden}
+    .table{min-width:0;width:100%;table-layout:fixed}
+    .table th,.table td{white-space:normal;word-break:break-word;font-size:12px;padding:8px 6px}
     .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
     .pdf-modal{padding:8px}.pdf-box{height:94vh}
     .pdf-head{flex-direction:column;align-items:flex-start}
     .reader-bar{padding:10px}
-    .mobile-nav{display:block}
-    .mobile-top-actions{display:block}
-    body.mobile-show-content #mobileNav{display:none}
-    body.mobile-show-menu #contentArea{display:none}
-    body.mobile-show-menu .mobile-top-actions{display:none}
+    .mobile-nav{display:block;margin:12px 12px 10px 12px}
+    .mobile-top-actions{display:block;margin:0 12px 10px 12px}
+    body.mobile-show-content #mobileNav{display:none !important}
+    body.mobile-show-menu #contentArea{display:none !important}
+    body.mobile-show-menu .mobile-top-actions{display:none !important}
+    body.mobile-show-menu .topbar{display:none}
   }
   @media(max-width:560px){.stat-grid{grid-template-columns:1fr}.auth-brand{padding:28px 20px}.auth-panel{padding:20px}.form-stack{max-width:none}}
   </style>
@@ -91,7 +96,7 @@
   <div class="main"><div class="banner">Frontend on GitHub Pages. Backend on Google Apps Script + Google Sheets. <span class="small">API: <code id="apiLabel"></code></span></div>
     <div class="topbar"><div><span class="muted small">Home / <span id="crumb">Dashboard</span></span><h2 id="pageTitle">Dashboard</h2></div><div><strong id="userName"></strong> <span class="muted small" id="userSap"></span></div></div>
     <div id="mobileNav" class="mobile-nav">
-      <div class="mobile-nav-head"><strong>Menu</strong><span class="muted small">Select an option</span></div>
+      <div class="mobile-nav-head"><strong>Menu</strong><button class="btn small" type="button" onclick="logout()">Logout</button></div>
       <div class="mobile-nav-grid">
         <button class="btn tab-btn mobile-tab" data-screen="dashboard" onclick="show('dashboard')">Dashboard</button>
         <button class="btn tab-btn mobile-tab" data-screen="circular" onclick="show('circular')">Tech Circular</button>
