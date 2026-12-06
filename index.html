@@ -46,11 +46,12 @@
 <div id="loginScreen" class="auth-shell">
   <div class="auth-brand"><div class="brand-mark">CM</div><h1>Compliance Monitoring</h1><p>WB, AIESL, Delhi</p><div class="muted" style="color:#9fb6d4">Tech Circulars • Document Control • Role Based Access</div></div>
   <div class="auth-panel"><div class="auth-card"><h2>Sign in to the portal</h2><p class="muted">Use your SAP number and password.</p>
-    <div class="form-stack"><label>SAP Number<input id="sap" placeholder="e.g. 88000999"></label><label>Password<input id="password" type="password"></label><button class="btn primary full" onclick="login()">Login</button></div>
-    <div id="loginMsg"></div><div class="hint">First-time login password: <code>Test123</code>. You will be asked to change it.</div>
+    <div class="form-stack"><label>SAP Number<input id="sap" placeholder="e.g. 88000999"></label><label>Password<input id="password" type="password"></label><button class="btn primary full" onclick="login()">Login</button><button class="btn full" type="button" onclick="forgotPassword()">Forgot password / Send one-time password</button></div>
+    <div id="loginMsg"></div><div class="hint">First-time login password: <code>Test123</code>. You will be asked to change it. Forgot password sends a one-time password to your email ID from Sheet1.</div>
   </div></div>
 </div>
 <div id="passwordScreen" class="hide"><div class="topbar"><h2>Change Password (Mandatory)</h2></div><div class="content"><div class="card" style="max-width:640px"><h3>Password change required</h3>
+  <p class="muted small" id="passHelp">For first login or after one-time password, set your own password now. It will be saved for future logins.</p>
   <div class="form-stack"><label>New password<input id="newPass" type="password"></label><label>Confirm new password<input id="confirmPass" type="password"></label><button class="btn primary" onclick="changePassword()">Save new password</button><button class="btn" type="button" onclick="firstLoginVoice()">🔊 Hear instructions again</button><button class="btn" onclick="logout()">Cancel / logout</button></div><div id="passMsg"></div>
 </div></div></div>
 <div id="appScreen" class="app-shell hide">
@@ -223,11 +224,22 @@ async function login(){
   } catch(e){ msg($('loginMsg'), e.message); }
 }
 
-function showPass(){ $('loginScreen').classList.add('hide'); $('passwordScreen').classList.remove('hide'); $('appScreen').classList.add('hide'); firstLoginVoice(); }
+function showPass(){ $('loginScreen').classList.add('hide'); $('passwordScreen').classList.remove('hide'); $('appScreen').classList.add('hide'); $('passMsg').innerHTML=''; $('newPass').value=''; $('confirmPass').value=''; firstLoginVoice(); }
 async function changePassword(){
   $('passMsg').innerHTML='';
   try { await api('changePassword', {new_password:$('newPass').value, confirm_password:$('confirmPass').value}); current.must_change_password=false; speak('Password changed successfully. Welcome to Compliance Monitoring.'); entered(); }
   catch(e){ msg($('passMsg'), e.message); }
+}
+async function forgotPassword(){
+  const sap = $('sap').value.trim();
+  $('loginMsg').innerHTML='';
+  if(!/^\d{6,}$/.test(sap)){ msg($('loginMsg'), 'Enter the complete SAP number first.'); $('sap').focus(); return; }
+  try {
+    msg($('loginMsg'), 'Sending one-time password to your registered email...', 'ok');
+    const data = await api('forgotPassword', {sap});
+    msg($('loginMsg'), data.message || 'One-time password sent. Check your email.', 'ok');
+    speak('One time password has been sent to your registered email address. Please check your email and login.');
+  } catch(e){ msg($('loginMsg'), e.message); }
 }
 function logout(){ token=''; current=null; localStorage.removeItem('cm_token'); $('appScreen').classList.add('hide'); $('passwordScreen').classList.add('hide'); $('loginScreen').classList.remove('hide'); }
 
