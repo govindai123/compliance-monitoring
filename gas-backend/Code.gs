@@ -49,6 +49,7 @@ function dispatch_(action, params, body) {
     case 'refreshUsers': return syncUsers_();
     case 'sheetInfo': return sheetInfo_();
     case 'login': return login_(body);
+    case 'forgotPassword': return forgotPassword_(body);
     case 'logout': return logout_(body);
     case 'me': return me_(body);
     case 'changePassword': return changePassword_(body);
@@ -210,6 +211,12 @@ function allUsers_() {
     const hasStoredPassword = !!(s && s.salt && s.password_hash);
     let salt = hasStoredPassword ? String(s.salt) : makeSalt_();
     let passwordHash = hasStoredPassword ? String(s.password_hash) : hash_(CONFIG.INITIAL_PASSWORD, salt);
+    const changedAt = String((s && s.changed_at) || '').trim();
+    const mcp = s ? s.must_change_password : true;
+    const mcpStr = String(mcp === undefined || mcp === null ? '' : mcp).toLowerCase().trim();
+    const mustChange = hasStoredPassword
+      ? (mcp === true || mcpStr === 'true' || (!changedAt && mcpStr !== 'false'))
+      : true;
     return {
       _row: s ? s._row : 0,
       sap: m.sap,
@@ -218,9 +225,9 @@ function allUsers_() {
       role: m.role,
       password_hash: passwordHash,
       salt: salt,
-      must_change_password: hasStoredPassword ? (s.must_change_password === true || String(s.must_change_password) === 'true') : true,
+      must_change_password: mustChange,
       created_at: s ? s.created_at : nowStr_(),
-      changed_at: s ? s.changed_at : ''
+      changed_at: changedAt
     };
   });
 }
@@ -266,7 +273,10 @@ function syncUsers_() {
     const hadPassword = !!(prev && prev.salt && prev.password_hash);
     const salt = hadPassword ? String(prev.salt) : makeSalt_();
     const passwordHash = hadPassword ? String(prev.password_hash) : hash_(CONFIG.INITIAL_PASSWORD, salt);
-    const mustChange = hadPassword ? (prev.must_change_password === true || String(prev.must_change_password) === 'true') : true;
+    const prevChangedAt = String((prev && prev.changed_at) || '').trim();
+    const prevMcp = prev ? prev.must_change_password : true;
+    const prevMcpStr = String(prevMcp === undefined || prevMcp === null ? '' : prevMcp).toLowerCase().trim();
+    const mustChange = hadPassword ? (prevMcp === true || prevMcpStr === 'true' || (!prevChangedAt && prevMcpStr !== 'false')) : true;
     keep.push({
       sap: m.sap,
       name: m.name || (prev ? prev.name : ''),
@@ -356,6 +366,34 @@ function login_(body) {
   materializeUser_(user);
   const fresh = getUserBySap_(user.sap) || user;
   return {ok:true, token:createSession_(fresh.sap), user:userPublic_(fresh)};
+}
+function forgotPassword_(body) {
+  const user = getUserBySap_(body.sap);
+  if (!user) return {ok:false,error:'SAP number not found.'};
+  const email = String(user.email || '').trim();
+  if (!email) return {ok:false,error:'No email ID found for this SAP number in Sheet1. Please contact admin.'};
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const salt = makeSalt_();
+  const rec = {
+    sap: cleanSap_(user.sap),
+    name: user.name || '',
+    email: email,
+    role: user.role || 'viewer',
+    password_hash: hash_(otp, salt),
+    salt: salt,
+    must_change_password: true,
+    created_at: user.created_at || nowStr_(),
+    changed_at: ''
+  };
+  const stored = matchStored_(user, rows_(SHEETS.USERS));
+  if (stored) updateRow_(SHEETS.USERS, stored._row, rec);
+  else append_(SHEETS.USERS, rec);
+  MailApp.sendEmail({
+    to: email,
+    subject: CONFIG.APP_NAME + ' - One Time Password',
+    body: 'Dear ' + (user.name || 'User') + ',\n\nYour one-time password for ' + CONFIG.APP_NAME + ' is: ' + otp + '\n\nSAP Number: ' + user.sap + '\n\nUse this password to log in. You will be asked to change it after login.\n\n' + CONFIG.ORG
+  });
+  return {ok:true, message:'One-time password sent to your registered email ID.'};
 }
 function logout_(body) { return {ok:true}; }
 function me_(body) { return withAuth_(body, auth => ({ok:true, user:userPublic_(auth.user)})); }
