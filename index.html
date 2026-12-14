@@ -591,7 +591,7 @@ async function downloadViewers(){
     a.download = data.filename || 'viewers.csv';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
-    msg($('viewerMsg'), 'Download started.', 'ok');
+    msg($('viewerMsg'), 'Download started. (For the AIESL FTM C16 printable format, use "Print viewers list".)', 'ok');
   } catch(e){ msg($('viewerMsg'), e.message); }
 }
 
@@ -605,13 +605,122 @@ async function saveViewersReport(){
   } catch(e){ msg($('viewerMsg'), e.message); }
 }
 
+function fmtDateLong_(d){
+  if(!d || isNaN(d.getTime())) return '';
+  const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
+
 function printViewers(){
   if(!viewerData || !viewerData.selected){ alert('Load a circular first.'); return; }
-  const rows = viewerData.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${esc(r.duration_seconds? r.duration_seconds+' sec':'')}</td></tr>`).join('');
+  const s = viewerData.selected;
+  const rows = (viewerData.rows || []).map((r, i) => {
+    const sn = String(i + 1).padStart(2, '0');
+    const viewed = r.read || String(r.status||'').toLowerCase().indexOf('viewed, read and understood') >= 0;
+    const sig = viewed ? ('Viewed, Read and Understood' + (r.viewed_at ? ('<br>' + esc(r.viewed_at)) : '')) : '';
+    const date = r.viewed_at ? esc(String(r.viewed_at).split(' ')[0]) : '';
+    return `<tr>
+      <td style="text-align:center">${sn}</td>
+      <td>${esc(r.name||'')}</td>
+      <td>${esc(r.designation||'')}</td>
+      <td>${esc(r.sap||'')}</td>
+      <td style="font-size:11px">${sig}</td>
+      <td>${date}</td>
+    </tr>`;
+  }).join('');
+
+  const location = esc(s.location || s.applicability || '');
+  const refNo = esc(s.document_reference_no || '');
+  const docType = esc(s.document_type || 'Tech Circular');
+  const title = esc(s.subject || '');
+  const reqDate = esc(s.required_completion_date || '');
+  const updatedOn = esc(new Date().toLocaleString());
+
   const w = window.open('', '_blank');
   if(!w){ alert('Allow pop-ups to print the viewers list.'); return; }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Viewers - ${esc(viewerData.selected.subject)}</title><style>body{font:13px/1.4 Arial,sans-serif;padding:24px}h1{font-size:18px;margin:0 0 6px}h2{font-size:14px;margin:0 0 14px;color:#555}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:7px;text-align:left;font-size:12px}th{background:#eee}@media print{body{padding:0}}</style></head><body><h1>Tech Circular: ${esc(viewerData.selected.subject)}</h1><h2>Updated as on: ${esc(new Date().toLocaleString())} • ${viewerData.viewed_count} viewed / ${viewerData.total} total</h2><table><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Opened On</th><th>Viewed On</th><th>Duration</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No viewers.</td></tr>'}</tbody></table></body></html>`);
-  w.document.close(); w.focus(); setTimeout(()=>w.print(), 300);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  <title>Read, Understood and Sign-Log - ${title}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    body{font:12px/1.35 Arial, sans-serif;color:#111;padding:10px}
+    .form-no{font-size:11px;text-align:right;margin-bottom:6px;font-weight:700}
+    .title{font-size:20px;font-weight:700;text-align:center;margin:6px 0 10px 0;letter-spacing:.3px}
+    table{width:100%;border-collapse:collapse}
+    th,td{border:1px solid #333;padding:6px 7px;vertical-align:top}
+    th{font-weight:700;text-align:center;background:#fff}
+    .meta-label{width:28%;font-weight:700}
+    .small{font-size:11px}
+    .footer-grid{margin-top:10px}
+    .note{margin-top:10px;font-size:10.5px;line-height:1.35}
+    .note ol{margin:4px 0 0 18px;padding:0}
+    .signoff{margin-top:14px;font-size:12px}
+    .muted{color:#555}
+    @media print{body{padding:0}}
+  </style></head><body>
+    <div class="form-no">FORM No.: AIESL/FTM/1.1/C16&nbsp;&nbsp; ISSUE-4, REV-0, JUN 2026</div>
+    <div class="title">READ, UNDERSTOOD AND SIGN-LOG</div>
+
+    <table>
+      <tr><th colspan="4" style="text-align:left">Activity Centre and Location</th></tr>
+      <tr><td class="meta-label">Name of Activity Centre</td><td></td><td class="meta-label">Location</td><td>${location}</td></tr>
+    </table>
+
+    <div style="height:8px"></div>
+
+    <table>
+      <tr><th colspan="4" style="text-align:left">Document description</th></tr>
+      <tr><td class="meta-label">Document reference no.</td><td>${refNo}</td><td class="meta-label">Document Type</td><td>${docType}</td></tr>
+      <tr><td class="meta-label">Document title/description</td><td colspan="3">${title}</td></tr>
+      <tr><td class="meta-label">Issued by</td><td colspan="3"></td></tr>
+    </table>
+
+    <div style="height:8px"></div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:6%">S/N</th>
+          <th style="width:24%">Name of Staff</th>
+          <th style="width:16%">Designation</th>
+          <th style="width:12%">Staff No.</th>
+          <th style="width:28%">Signature</th>
+          <th style="width:14%">Date</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows || '<tr><td colspan="6" class="muted" style="text-align:center">No viewers.</td></tr>'}
+      </tbody>
+    </table>
+
+    <table class="footer-grid" style="margin-top:8px">
+      <tr>
+        <td class="meta-label">Required completion date:</td>
+        <td>${reqDate}</td>
+        <td class="meta-label">Actual completion date:</td>
+        <td></td>
+      </tr>
+    </table>
+
+    <div class="signoff">
+      <div style="margin:10px 0 18px 0">Verified the completion of READ, UNDERSTOOD AND SIGN-LOG.</div>
+      <div style="display:flex;gap:30px;flex-wrap:wrap">
+        <div style="flex:1;min-width:260px">Name &amp; Signature of Activity Centre in-charge: ______________________</div>
+        <div style="width:260px">Designation: ______________</div>
+      </div>
+    </div>
+
+    <div class="note">
+      <strong>NOTE:</strong>
+      <ol>
+        <li>The person signing this record is deemed to have read and understood the requirements/contents of the referenced document.</li>
+        <li>This read and sign record shall be kept at the activity center for the audit purpose.</li>
+        <li>This form must be completed within 14 days after the document is received. For people in outstation, read and sign should be signed within 6 days of resuming duty. Depending upon the urgency, a mail be send to the staff and signature obtained and filed along with this form.</li>
+        <li>If the activity centre has more than 20 staff, multiple prints of this form can be taken. Each page need to be numbered in "page no of total number of pages" format, S/N continued. The last page of this form will have "Verified the completion" signed. In all other pages, "Verified the completion" box can be crossed.</li>
+      </ol>
+    </div>
+    <div class="small muted" style="margin-top:8px">Generated on ${updatedOn} &nbsp;|&nbsp; ${viewerData.viewed_count} viewed / ${viewerData.total} total</div>
+  </body></html>`);
+  w.document.close(); w.focus(); setTimeout(()=>w.print(), 350);
 }
 
 function renderDocs(){
