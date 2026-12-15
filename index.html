@@ -629,10 +629,11 @@ function printViewers(){
     </tr>`;
   }).join('');
 
+  const activityCentre = esc(s.activity_centre || s.activity_center || s.name_of_activity_centre || '');
   const location = esc(s.location || s.applicability || '');
-  const refNo = esc(s.document_reference_no || '');
+  const refNo = esc(s.document_reference_no || s.reference_no || s.ref_no || s.ref || '');
   const docType = esc(s.document_type || 'Tech Circular');
-  const title = esc(s.subject || '');
+  const title = esc(s.subject || s.title || '');
   const reqDate = esc(s.required_completion_date || '');
   const updatedOn = esc(new Date().toLocaleString());
 
@@ -649,6 +650,7 @@ function printViewers(){
     th,td{border:1px solid #333;padding:6px 7px;vertical-align:top}
     th{font-weight:700;text-align:center;background:#fff}
     .meta-label{width:28%;font-weight:700}
+    .center{text-align:center}
     .small{font-size:11px}
     .footer-grid{margin-top:10px}
     .note{margin-top:10px;font-size:10.5px;line-height:1.35}
@@ -661,8 +663,15 @@ function printViewers(){
     <div class="title">READ, UNDERSTOOD AND SIGN-LOG</div>
 
     <table>
-      <tr><th colspan="4" style="text-align:left">Activity Centre and Location</th></tr>
-      <tr><td class="meta-label">Name of Activity Centre</td><td></td><td class="meta-label">Location</td><td>${location}</td></tr>
+      <tr><th colspan="2" style="text-align:center">Activity Centre and Location</th></tr>
+      <tr>
+        <td class="center" style="width:50%;font-weight:700">Name of Activity Centre</td>
+        <td class="center" style="width:50%;font-weight:700">Location</td>
+      </tr>
+      <tr>
+        <td class="center" style="height:28px">${activityCentre}</td>
+        <td class="center" style="height:28px">${location}</td>
+      </tr>
     </table>
 
     <div style="height:8px"></div>
@@ -722,7 +731,6 @@ function printViewers(){
   </body></html>`);
   w.document.close(); w.focus(); setTimeout(()=>w.print(), 350);
 }
-
 function renderDocs(){
   $('docRows').innerHTML = documents.length ? documents.map(d=>{
     const del = current.role==='admin' ? ` <button class="btn small danger" onclick="delDoc('${d.id}')">Delete</button>` : '';
