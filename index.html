@@ -611,7 +611,7 @@ function fmtDateLong_(d){
   return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
 }
 
-function printViewers()function parseDocMetaFromText(text){
+function parseDocMetaFromText(text){
   const t = String(text || '').replace(/\r/g,'');
   const lines = t.split('\n').map(s=>s.trim()).filter(Boolean);
   const joined = lines.join('\n');
