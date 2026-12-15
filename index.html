@@ -611,7 +611,83 @@ function fmtDateLong_(d){
   return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
 }
 
-function printViewers(){
+function printViewers()function parseDocMetaFromText(text){
+  const t = String(text || '').replace(/\r/g,'');
+  const lines = t.split('\n').map(s=>s.trim()).filter(Boolean);
+  const joined = lines.join('\n');
+
+  let refNo = '';
+  let subject = '';
+  let dateStr = '';
+
+  const datePatterns = [
+    /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
+    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
+    /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
+    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i
+  ];
+  for(const re of datePatterns){
+    const m = joined.match(re);
+    if(m){ dateStr = m[1].trim(); break; }
+  }
+  if(!dateStr){
+    const top = lines.slice(0, 30).join(' ');
+    const m = top.match(/\b(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})\b/);
+    if(m) dateStr = m[1].trim();
+  }
+
+  const refPatterns = [
+    /(?:\bRef\.?\s*No\.?\b\s*[:\-]?\s*)([A-Za-z0-9\/.\-() ]{4,120})/i,
+    /(?:\bReference\.?\s*No\.?\b\s*[:\-]?\s*)([A-Za-z0-9\/.\-() ]{4,120})/i,
+    /(?:\bDocument\s*Reference\s*No\.?\b\s*[:\-]?\s*)([A-Za-z0-9\/.\-() ]{4,120})/i
+  ];
+  for(const re of refPatterns){
+    const m = joined.match(re);
+    if(m){ refNo = m[1].trim().replace(/\s{2,}/g,' '); break; }
+  }
+
+  const subjIdx = lines.findIndex(l => /^Sub(ject)?\b\s*[:\-]?/i.test(l));
+  if(subjIdx >= 0){
+    let first = lines[subjIdx].replace(/^Sub(ject)?\b\s*[:\-]?\s*/i,'').trim();
+    const parts = [];
+    if(first) parts.push(first);
+    for(let i=subjIdx+1; i<Math.min(lines.length, subjIdx+8); i++){
+      const l = lines[i];
+      if(/^(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|From|To|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|Issue|File\s*No|No\.)\b/i.test(l)) break;
+      if(/^_+$/.test(l)) break;
+      parts.push(l);
+      if(/[.!?]$/.test(l) && parts.join(' ').length > 25) break;
+    }
+    subject = parts.join(' ').replace(/\s{2,}/g,' ').trim();
+  }
+  if(!subject){
+    const m = joined.match(/\bSubject\b\s*[:\-]?\s*([^\n]{5,300})/i);
+    if(m) subject = m[1].trim();
+  }
+
+  subject = subject.replace(/^[-:\s]+/,'').trim();
+  refNo = refNo.replace(/\s*(Dated|Date)\b.*$/i,'').trim();
+  return {refNo, subject, dateStr};
+}
+
+function parseDateFlexible(v){
+  if(!v) return null;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+  if(m){ const y = m[3].length===2 ? ('20'+m[3]) : m[3]; return new Date(Number(y), Number(m[2])-1, Number(m[1])); }
+  m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if(m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]));
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+function addDaysDate(d, days){ const n = new Date(d.getTime()); n.setDate(n.getDate()+days); return n; }
+function fmtDateLongLocal(d){
+  if(!d || isNaN(d.getTime())) return '';
+  const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+async function printViewers(){
   if(!viewerData || !viewerData.selected){ alert('Load a circular first.'); return; }
   const s = viewerData.selected;
   const rows = (viewerData.rows || []).map((r, i) => {
@@ -631,14 +707,46 @@ function printViewers(){
 
   const activityCentre = esc(s.activity_centre || s.activity_center || s.name_of_activity_centre || '');
   const location = esc(s.location || s.applicability || '');
-  const refNo = esc(s.document_reference_no || s.reference_no || s.ref_no || s.ref || '');
+  let refNoVal = String(s.document_reference_no || s.reference_no || s.ref_no || s.ref || '').trim();
   const docType = esc(s.document_type || 'Tech Circular');
-  const title = esc(s.subject || s.title || '');
-  const reqDate = esc(s.required_completion_date || '');
+  let titleVal = String(s.subject || s.title || '').trim();
+  let reqDateVal = String(s.required_completion_date || '').trim();
   const updatedOn = esc(new Date().toLocaleString());
 
+  // Open window immediately (keeps popup permission), then fill after reading the actual PDF header.
   const w = window.open('', '_blank');
   if(!w){ alert('Allow pop-ups to print the viewers list.'); return; }
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Read, Understood and Sign-Log</title></head><body style="font:14px Arial,sans-serif;padding:20px">Preparing report... please wait.</body></html>');
+  w.document.close();
+
+  // Read Subject / Ref No / Date from the actual staff notice / tech circular PDF.
+  try {
+    if(s.id){
+      const data = await api('getCircularPdf', {circular_id: s.id});
+      const text = await extractPdfText(data.base64);
+      const meta = parseDocMetaFromText(text);
+      if(meta.subject) titleVal = meta.subject; // Subject text from actual notice/circular
+      if(meta.refNo) refNoVal = meta.refNo;
+      const docDate = parseDateFlexible(meta.dateStr);
+      if(docDate){
+        reqDateVal = fmtDateLongLocal(addDaysDate(docDate, 15)); // Notice/circular date + 15 calendar days
+      }
+    }
+  } catch(e) {
+    console.warn('PDF header read failed for print report, using sheet values:', e);
+  }
+
+  // Fallback: compute from sheet date (+15 days) only if PDF date not found. Never use today's date.
+  if(!reqDateVal && s.date){
+    const d = parseDateFlexible(s.date);
+    if(d) reqDateVal = fmtDateLongLocal(addDaysDate(d, 15));
+  }
+
+  const refNo = esc(refNoVal);
+  const title = esc(titleVal);
+  const reqDate = esc(reqDateVal);
+
+  w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8">
   <title>Read, Understood and Sign-Log - ${title}</title>
   <style>
