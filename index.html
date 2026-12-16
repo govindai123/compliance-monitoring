@@ -983,6 +983,13 @@ async function printViewers(){
   w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8">
   <title>Read, Understood and Sign-Log - ${title}</title>
+  <script>
+  function printAndReturn(){ window.print(); }
+  window.addEventListener('afterprint', function(){
+    try { if(window.opener) window.opener.focus(); } catch(e){}
+    try { window.close(); } catch(e){}
+  });
+  <\/script>
   <style>
     @page { size: A4 portrait; margin: 12mm; }
     body{font:12px/1.35 Arial, sans-serif;color:#111;padding:10px}
@@ -999,8 +1006,11 @@ async function printViewers(){
     .note ol{margin:4px 0 0 18px;padding:0}
     .signoff{margin-top:14px;font-size:12px}
     .muted{color:#555}
-    @media print{body{padding:0}}
+    .no-print{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px}
+    .no-print button{font:12px Arial,sans-serif;padding:6px 12px;cursor:pointer}
+    @media print{body{padding:0}.no-print{display:none!important}}
   </style></head><body>
+    <div class="no-print"><button type="button" onclick="printAndReturn()">Print</button><button type="button" onclick="window.close()">Close</button><span class="small muted">After printing, this window closes automatically.</span></div>
     <div class="form-no">FORM No.: AIESL/FTM/1.1/C16&nbsp;&nbsp; ISSUE-4, REV-0, JUN 2026</div>
     <div class="title">READ, UNDERSTOOD AND SIGN-LOG</div>
 
@@ -1078,7 +1088,7 @@ async function printViewers(){
     </div>
     <div class="small muted" style="margin-top:8px">Generated on ${updatedOn} &nbsp;|&nbsp; ${viewerData.viewed_count} viewed / ${viewerData.total} total</div>
   </body></html>`);
-  w.document.close(); w.focus(); setTimeout(()=>w.print(), 350);
+  w.document.close(); w.focus();
 }
 
 function renderDocs(){
