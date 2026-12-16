@@ -1200,6 +1200,7 @@ async function saveCircularMeta(){
     const savedMessage = data.message || 'Report details saved.';
     msg($('metaMsg'), savedMessage, 'ok');
     await loadViewers(id, false);
+    await refreshAll().catch(()=>{});
     msg($('metaMsg'), savedMessage, 'ok');
   } catch(e){ msg($('metaMsg'), e.message); }
   finally { btn.disabled = false; }
