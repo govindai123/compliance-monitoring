@@ -966,20 +966,16 @@ async function printViewers(){
   const docType = esc(s.document_type || 'Tech Circular');
   let titleVal = String(s.subject || s.title || '').trim();
   let issuedByVal = String(s.issued_by || s.issuedBy || '').trim();
-  let reqDateVal = String(s.required_completion_date || '').trim();
+  let reqDateVal = '';
   // Report values come from the backend Google Sheet saved for this circular.
   const updatedOn = esc(new Date().toLocaleString());
 
   // Required completion date = Date of issue (backend sheet column K) + 14 calendar days.
-  if(s.date){
-    const d = parseDateFlexible(s.date);
+  // Always recalculated from the issue date; any stored required date is ignored.
+  const issueDateRaw = s.date_of_issue || s.date || s.issue_date || s.issued_date || '';
+  if(issueDateRaw){
+    const d = parseDateFlexible(issueDateRaw);
     if(d) reqDateVal = fmtDateDDMMYYYY_(addDaysDate(d, 14));
-  }
-
-  // Normalize any inherited backend required date to DD-MM-YYYY; do NOT recalculate from required date.
-  if(reqDateVal && !/^\d{1,2}-\d{1,2}-\d{4}$/.test(reqDateVal)){
-    const rd = parseDateFlexible(reqDateVal);
-    if(rd) reqDateVal = fmtDateDDMMYYYY_(rd);
   }
 
   const refNo = esc(refNoVal);
