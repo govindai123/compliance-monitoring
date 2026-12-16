@@ -743,11 +743,23 @@ function parseDocMetaFromText(text){
 
 function parseDateFlexible(v){
   if(!v) return null;
-  const s = String(v).trim();
-  let m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+  const s = String(v).trim().replace(/(\d+)(st|nd|rd|th)/ig,'$1').replace(/,/g,'');
+  let m = s.match(/^(\d{1,2})[-\/. ](\d{1,2})[-\/. ](\d{2,4})$/);
   if(m){ const y = m[3].length===2 ? ('20'+m[3]) : m[3]; return new Date(Number(y), Number(m[2])-1, Number(m[1])); }
-  m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/);
   if(m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]));
+  m = s.match(/^(\d{1,2})[-\/. ]([A-Za-z]{3,9})[-\/. ](\d{2,4})$/);
+  if(m){
+    const months={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+    const mon = months[m[2].slice(0,3).toLowerCase()];
+    if(mon !== undefined){ const y = m[3].length===2 ? ('20'+m[3]) : m[3]; return new Date(Number(y), mon, Number(m[1])); }
+  }
+  m = s.match(/^([A-Za-z]{3,9})[-\/. ](\d{1,2})[-\/. ](\d{2,4})$/);
+  if(m){
+    const months={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+    const mon = months[m[1].slice(0,3).toLowerCase()];
+    if(mon !== undefined){ const y = m[3].length===2 ? ('20'+m[3]) : m[3]; return new Date(Number(y), mon, Number(m[2])); }
+  }
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
@@ -960,6 +972,7 @@ async function printViewers(){
   w.document.close();
 
   // Read Ref No / Subject / From(Issued by) / Issue date from the actual staff notice / tech circular PDF.
+  let metaIssueDateStr = '';
   try {
     if(s.id){
       const data = await api('getCircularPdf', {circular_id: s.id});
@@ -968,13 +981,14 @@ async function printViewers(){
       if(meta.refNo) refNoVal = meta.refNo;          // Ref. No.: / Ref. No: / Reference No from actual notice/circular
       if(meta.subject) titleVal = meta.subject;       // Text after first "Subject"/"Sub"
       if(meta.issuedBy) issuedByVal = meta.issuedBy; // Text after first "From"
-      const docDate = parseDateFlexible(meta.dateStr); // "Dated"/"Date" from top of notice/circular
+      metaIssueDateStr = String(meta.dateStr || '').trim();
+      const docDate = parseDateFlexible(metaIssueDateStr); // "Dated"/"Date" from top of notice/circular
       if(docDate){
         reqDateVal = fmtDateLong_(addDaysDate(docDate, 15)); // Required completion date = issue date + 15 calendar days
       }
       // Final fallback: filename often contains Ref No (e.g. "01 of 2026 (SN Dy.CMM DEU2026 1).pdf")
       if(!refNoVal){
-        const fname = String(s.pdf_name || s.file_name || s.filename || s.name || '').replace(/\.[Pp][Dd][Ff]$/, '');
+        const fname = String((data && data.file_name) || s.pdf_name || s.file_name || s.filename || s.name || '').replace(/\.[Pp][Dd][Ff]$/, '');
         const fm = fname.match(/[\(\[]\s*([A-Za-z]{1,10}[^\)\]]{4,120})\s*[\)\]]/);
         if(fm) refNoVal = fm[1].replace(/[_]+/g,' ').trim();
       }
@@ -986,7 +1000,10 @@ async function printViewers(){
   // Fallback: if PDF date not found, compute from sheet date (+15 days) but NEVER from today.
   if(!reqDateVal && s.date){
     const d = parseDateFlexible(s.date);
-    if(d) reqDateVal = fmtDateLong_(addDaysDate(d, 15));
+    if(d){
+      if(!metaIssueDateStr) metaIssueDateStr = String(s.date || '').trim();
+      reqDateVal = fmtDateLong_(addDaysDate(d, 15));
+    }
   }
 
   // If selected row carries file name, use it as extra ref-no fallback.
@@ -995,6 +1012,31 @@ async function printViewers(){
     const fm = fname.match(/[\(\[]\s*([A-Za-z]{1,10}[^\)\]]{4,120})\s*[\)\]]/);
     if(fm) refNoVal = fm[1].replace(/[_]+/g,' ').trim();
   }
+
+  // Manual fallback for scanned/image PDFs or unusual layouts where auto-detect fails.
+  // Prompts are shown only for missing fields; prefilled with best guess.
+  try {
+    if(!refNoVal){
+      const v = prompt('Document reference no. not detected from PDF.\nEnter Document reference no. (e.g., SN/Dy.CMM/DEU2026/1):', refNoVal || '');
+      if(v !== null) refNoVal = String(v).trim();
+    }
+    if(!titleVal){
+      const v = prompt('Document title/description (Subject) not detected from PDF.\nEnter Subject / Document title-description:', titleVal || '');
+      if(v !== null) titleVal = String(v).trim();
+    }
+    if(!issuedByVal){
+      const v = prompt('Issued by not detected from PDF.\nEnter Issued by (text after first "From", e.g., Dy.CMM,AIESL-NR):', issuedByVal || '');
+      if(v !== null) issuedByVal = String(v).trim();
+    }
+    if(!reqDateVal){
+      const v = prompt('Issue date not detected from PDF.\nEnter issue date (Dated/Date), e.g. 27-06-2026.\nRequired completion date will be auto-calculated as Issue date + 15 calendar days:', metaIssueDateStr || String(s.date||'').trim() || '');
+      if(v !== null && String(v).trim()){
+        metaIssueDateStr = String(v).trim();
+        const d = parseDateFlexible(metaIssueDateStr);
+        if(d) reqDateVal = fmtDateLong_(addDaysDate(d, 15));
+      }
+    }
+  } catch(e) { console.warn('Manual fallback skipped:', e); }
 
   const refNo = esc(refNoVal);
   const title = esc(titleVal);
