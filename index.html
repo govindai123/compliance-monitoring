@@ -637,107 +637,76 @@ function fmtDateLong_(d){
   return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
 }
 function parseDocMetaFromText(text){
-  const t = String(text || '').replace(/\r/g,'');
-  const lines = t.split('\n').map(s=>s.trim()).filter(Boolean);
-  const joined = lines.join('\n');
-  const flat = joined.replace(/\s+/g,' ').trim(); // fallback for PDFs where line breaks are lost
+  const raw = String(text || '').replace(/\r/g,'');
+  const lines = raw.split('\n').map(s=>s.trim()).filter(Boolean);
+  const flat = raw.replace(/\s+/g,' ').trim();
+  const STOP = 'Ref\\.?\\s*No\\.?|Reference\\.?\\s*No\\.?|Document\\s*Reference\\s*No\\.?|Sub(?:ject)?|From|To|Dated|Date|Dt\\.?|Sir|Madam|Dear|Encl|Copy(?:\\s+to)?|Department|Station|Issued\\s*by|Issue|File\\s*No\\.?|No\\.?';
+  const stopAhead = '(?=' + '\\s+\\b(?:' + STOP + ')\\b\\s*[:\\-\\.]?\\s*|$)';
 
   let refNo = '';
   let subject = '';
   let dateStr = '';
   let issuedBy = '';
 
-  // Date / Issue date: look for "Dated" or "Date" (from top of notice/circular)
-  const datePatterns = [
-    /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
-    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
-    /(?:\bDt\.?\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
-    /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
-    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
-    /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})/i,
-    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})/i
-  ];
-  for(const src of [joined, flat]){
-    for(const re of datePatterns){
-      const m = src.match(re);
-      if(m){ dateStr = m[1].trim(); break; }
-    }
-    if(dateStr) break;
-  }
+  // Date / issue date: first "Dated:" or "Date:" or "Dt." followed by a date.
+  let m = flat.match(new RegExp('\\b(?:Dated|Date|Dt\\.?)\\s*[:\\-\\.]?\\s*(\\d{1,2}[-/\\.]\\d{1,2}[-/\\.]\\d{2,4}|\\d{1,2}(?:st|nd|rd|th)?\\s+[A-Za-z]{3,9},?\\s+\\d{2,4})','i'));
+  if(m) dateStr = String(m[1]).trim();
   if(!dateStr){
-    // fallback: first date-like token near top
-    const top = lines.slice(0, 40).join(' ');
-    const m = top.match(/\b(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})\b/) || top.match(/\b(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})\b/i);
-    if(m) dateStr = m[1].trim();
+    m = flat.match(new RegExp('\\b(\\d{1,2}[-/\\.]\\d{1,2}[-/\\.]\\d{2,4})\\b','i'));
+    if(m) dateStr = String(m[1]).trim();
   }
 
-  // Document reference no: "Ref. No.: / Ref. No: / Ref No / Reference No"
-  const refPatterns = [
-    /(?:\bRef\.?\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i,
-    /(?:\bReference\.?\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i,
-    /(?:\bDocument\s*Reference\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i
-  ];
-  for(const src of [joined, flat]){
-    for(const re of refPatterns){
-      const m = src.match(re);
-      if(m){ refNo = m[1].trim().replace(/\s{2,}/g,' '); break; }
-    }
-    if(refNo) break;
-  }
+  // Document reference no: text immediately after first "Ref. No:" / "Ref No:" / "Reference No:"
+  m = flat.match(new RegExp('\\b(?:Document\\s*Reference\\s*No\\.?|Reference\\.?\\s*No\\.?|Ref\\.?\\s*No\\.?)\\s*[:\\-\\.]?\\s*([\\s\\S]{3,160}?)' + stopAhead,'i'));
+  if(m) refNo = String(m[1]).trim();
   if(!refNo){
-    for(const l of lines.slice(0, 80)){
-      const m = l.match(/^(?:Ref\.?\s*No\.?|Reference\.?\s*No\.?)\s*[:\-\.]?\s*(.+)$/i);
-      if(m){ refNo = m[1].trim(); break; }
+    for(const l of lines.slice(0,80)){
+      const mm = l.match(/^(?:Document\s*Reference\s*No\.?|Reference\.?\s*No\.?|Ref\.?\s*No\.?)\s*[:\-\.]?\s*(.+)$/i);
+      if(mm){ refNo = String(mm[1]).trim(); break; }
     }
   }
 
-  // Subject / Document title-description: first "Subject" / "Sub" from beginning
-  const subjIdx = lines.findIndex(l => /^(Sub|Subject)\b\s*[:\-\.]?/i.test(l));
-  if(subjIdx >= 0){
-    let first = lines[subjIdx].replace(/^(Sub|Subject)\b\s*[:\-\.]?\s*/i,'').trim();
-    const parts = [];
-    if(first) parts.push(first);
-    for(let i=subjIdx+1; i<Math.min(lines.length, subjIdx+12); i++){
-      const l = lines[i];
-      if(/^(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Dt\.|From\s*:|To\s*:|Sir|Madam|Dear|Encl|Copy to|Copy|Department|Station|Issued\s*by|Issue|File\s*No|No\.)\b/i.test(l)) break;
-      if(/^_+$/.test(l)) break;
-      parts.push(l);
-      if(/[.!?]$/.test(l) && parts.join(' ').length > 25) break;
-    }
-    subject = parts.join(' ').replace(/\s{2,}/g,' ').trim();
-  }
+  // Subject / Document title-description: text immediately after first "Subject:" / "Sub:"
+  m = flat.match(new RegExp('\\b(?:Sub|Subject)\\b\\s*[:\\-\\.]?\\s*([\\s\\S]{5,500}?)' + stopAhead,'i'));
+  if(m) subject = String(m[1]).trim();
   if(!subject){
-    const m = (joined.match(/\b(Sub|Subject)\b\s*[:\-\.]?\s*([^\n]{5,500})/i) || flat.match(/\b(Sub|Subject)\b\s*[:\-\.]?\s*(.{5,500}?)(?=\s+\b(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|From|To|Sir|Madam|Dear|Encl|Copy)\b|$)/i));
-    if(m) subject = String(m[2]||'').trim();
-  }
-
-  // Issued by: text followed by the first "From" (from beginning)
-  const fromIdx = lines.findIndex(l => /^From\b\s*[:\-\.]?/i.test(l));
-  if(fromIdx >= 0){
-    let first = lines[fromIdx].replace(/^From\b\s*[:\-\.]?\s*/i,'').trim();
-    const parts = [];
-    if(first) parts.push(first);
-    for(let i=fromIdx+1; i<Math.min(lines.length, fromIdx+5); i++){
-      const l = lines[i];
-      if(/^(To|Sub|Subject|Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Dt\.|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|File\s*No|No\.)\b/i.test(l)) break;
-      if(/^_+$/.test(l)) break;
-      if(/^[A-Za-z ]{2,20}\s*:/.test(l) && !/^[A-Za-z .,&()\/-]+$/.test(l)) break;
-      parts.push(l);
-      if(parts.join(' ').length > 180) break;
+    const idx = lines.findIndex(l => /^(?:Sub|Subject)\b\s*[:\-\.]?/i.test(l));
+    if(idx >= 0){
+      const parts = [lines[idx].replace(/^(?:Sub|Subject)\b\s*[:\-\.]?\s*/i,'').trim()];
+      for(let k=idx+1;k<Math.min(lines.length,idx+12);k++){
+        const l = lines[k];
+        if(new RegExp('^(?:' + STOP + ')\\b\\s*[:\\-\\.]?','i').test(l)) break;
+        parts.push(l);
+        if(parts.join(' ').length > 400) break;
+      }
+      subject = parts.join(' ').replace(/\s{2,}/g,' ').trim();
     }
-    issuedBy = parts.join(' ').replace(/\s{2,}/g,' ').trim();
-  }
-  if(!issuedBy){
-    const m = (joined.match(/\bFrom\b\s*[:\-\.]?\s*([^\n]{2,180})/i) || flat.match(/\bFrom\b\s*[:\-\.]?\s*(.{2,180}?)(?=\s+\b(To|Sub|Subject|Ref\.?\s*No\.?|Reference|Dated|Date|Sir|Madam|Dear)\b|$)/i));
-    if(m) issuedBy = String(m[1]||'').trim();
   }
 
-  // cleanup
-  subject = subject.replace(/^[-:\s]+/,'').replace(/\s{2,}/g,' ').trim();
-  refNo = refNo.replace(/\s*(Dated|Date|Dt\.|Subject|Sub)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
-  issuedBy = issuedBy.replace(/\s*(Dated|Date|Dt\.|Ref\.?\s*No\.?|Reference|Subject|Sub|To)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
-  // if ref no still contains trailing junk after common separators, keep first sensible chunk
-  if(refNo.length > 80){ const m = refNo.match(/^([A-Za-z0-9\/.\-() ]{3,80}?)(?:\s{2,}|\s+(?:Dated|Date|Subject|Sub|From|To)\b|$)/i); if(m) refNo = m[1].trim(); }
+  // Issued by: text immediately after first "From:" (keep line breaks for Dy.CMM,\nAIESL-NR)
+  m = flat.match(new RegExp('\\bFrom\\b\\s*[:\\-\\.]?\\s*([\\s\\S]{2,200}?)' + stopAhead,'i'));
+  if(m){
+    issuedBy = String(m[1]).trim();
+    // If original PDF had separate lines, restore them (only for short value).
+    if(issuedBy.length <= 200){
+      const fromLine = lines.findIndex(l => /^From\b\s*[:\-\.]?/i.test(l));
+      if(fromLine >= 0){
+        const parts = [lines[fromLine].replace(/^From\b\s*[:\-\.]?\s*/i,'').trim()];
+        for(let k=fromLine+1;k<Math.min(lines.length,fromLine+5);k++){
+          const l = lines[k];
+          if(!l || new RegExp('^(?:' + STOP + ')\\b\\s*[:\\-\\.]?','i').test(l)) break;
+          parts.push(l);
+          if(parts.join(' ').length > 200) break;
+        }
+        issuedBy = parts.join('\n').replace(/[ \t]{2,}/g,' ').trim();
+      }
+    }
+  }
+
+  const clean = s => String(s||'').replace(/^[-:\s]+/,'').replace(/\s{2,}/g,' ').trim();
+  refNo = clean(refNo).replace(/\s+(?:Dated|Date|Dt\.|Sub|Subject|From|To)\b.*$/i,'').trim();
+  subject = clean(subject).replace(/\s+(?:Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Dt\.|From|To|Sir|Madam|Dear)\b.*$/i,'').trim();
+  issuedBy = String(issuedBy||'').split('\n').map(x=>clean(x)).filter(Boolean).join('\n').replace(/\s+(?:Dated|Date|Dt\.|Ref\.?\s*No\.?|Reference|Subject|Sub|To|Sir|Madam|Dear)\b.*$/i,'').trim();
   return {refNo, subject, dateStr, issuedBy};
 }
 
@@ -965,12 +934,6 @@ async function printViewers(){
   let reqDateVal = String(s.required_completion_date || '').trim();
   const updatedOn = esc(new Date().toLocaleString());
 
-  // Open window immediately (keeps popup permission), then fill after reading the actual PDF header.
-  const w = window.open('', '_blank');
-  if(!w){ alert('Allow pop-ups to print the viewers list.'); return; }
-  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Read, Understood and Sign-Log</title></head><body style="font:14px Arial,sans-serif;padding:20px">Preparing report... please wait.</body></html>');
-  w.document.close();
-
   // Read Ref No / Subject / From(Issued by) / Issue date from the actual staff notice / tech circular PDF.
   let metaIssueDateStr = '';
   try {
@@ -1040,8 +1003,13 @@ async function printViewers(){
 
   const refNo = esc(refNoVal);
   const title = esc(titleVal);
-  const issuedBy = esc(issuedByVal);
+  const issuedBy = esc(issuedByVal).replace(/\n/g,'<br>');
   const reqDate = esc(reqDateVal);
+
+  const w = window.open('', '_blank');
+  if(!w){ alert('Allow pop-ups to print the viewers list.'); return; }
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Read, Understood and Sign-Log</title></head><body style="font:14px Arial,sans-serif;padding:20px">Preparing report... please wait.</body></html>');
+  w.document.close();
 
   w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8">
