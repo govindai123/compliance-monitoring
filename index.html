@@ -432,8 +432,27 @@ async function extractPdfText(base64){
   for(let p=1;p<=maxPages;p++){
     const page = await pdf.getPage(p);
     const content = await page.getTextContent();
-    const pageText = content.items.map(it => it.str || '').join(' ').replace(/\s+/g,' ').trim();
-    if(pageText) text += (text ? '\n\n' : '') + 'Page ' + p + '. ' + pageText;
+    // Rebuild lines using y-position so "Subject:", "Ref. No.:", "From:", "Dated:" stay on their own lines.
+    const rows = [];
+    let lastY = null;
+    let line = '';
+    for(const it of (content.items || [])){
+      const str = String(it.str || '');
+      const tr = it.transform || [0,0,0,0,0,0];
+      const x = tr[4] || 0;
+      const y = tr[5] || 0;
+      if(lastY !== null && Math.abs(y - lastY) > 2.5){
+        if(line.trim()) rows.push(line.replace(/\s+/g,' ').trim());
+        line = str;
+      } else {
+        line += (line && !line.endsWith(' ') && str && !str.startsWith(' ') ? ' ' : '') + str;
+      }
+      lastY = y;
+      if(it.hasEOL){ if(line.trim()) rows.push(line.replace(/\s+/g,' ').trim()); line=''; lastY=null; }
+    }
+    if(line.trim()) rows.push(line.replace(/\s+/g,' ').trim());
+    const pageText = rows.join('\n').trim();
+    if(pageText) text += (text ? '\n\n' : '') + pageText;
   }
   return text.trim();
 }
@@ -621,6 +640,7 @@ function parseDocMetaFromText(text){
   const t = String(text || '').replace(/\r/g,'');
   const lines = t.split('\n').map(s=>s.trim()).filter(Boolean);
   const joined = lines.join('\n');
+  const flat = joined.replace(/\s+/g,' ').trim(); // fallback for PDFs where line breaks are lost
 
   let refNo = '';
   let subject = '';
@@ -631,14 +651,18 @@ function parseDocMetaFromText(text){
   const datePatterns = [
     /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
     /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
+    /(?:\bDt\.?\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
     /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
     /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
     /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})/i,
     /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})/i
   ];
-  for(const re of datePatterns){
-    const m = joined.match(re);
-    if(m){ dateStr = m[1].trim(); break; }
+  for(const src of [joined, flat]){
+    for(const re of datePatterns){
+      const m = src.match(re);
+      if(m){ dateStr = m[1].trim(); break; }
+    }
+    if(dateStr) break;
   }
   if(!dateStr){
     // fallback: first date-like token near top
@@ -653,12 +677,15 @@ function parseDocMetaFromText(text){
     /(?:\bReference\.?\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i,
     /(?:\bDocument\s*Reference\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i
   ];
-  for(const re of refPatterns){
-    const m = joined.match(re);
-    if(m){ refNo = m[1].trim().replace(/\s{2,}/g,' '); break; }
+  for(const src of [joined, flat]){
+    for(const re of refPatterns){
+      const m = src.match(re);
+      if(m){ refNo = m[1].trim().replace(/\s{2,}/g,' '); break; }
+    }
+    if(refNo) break;
   }
   if(!refNo){
-    for(const l of lines.slice(0, 60)){
+    for(const l of lines.slice(0, 80)){
       const m = l.match(/^(?:Ref\.?\s*No\.?|Reference\.?\s*No\.?)\s*[:\-\.]?\s*(.+)$/i);
       if(m){ refNo = m[1].trim(); break; }
     }
@@ -670,9 +697,9 @@ function parseDocMetaFromText(text){
     let first = lines[subjIdx].replace(/^(Sub|Subject)\b\s*[:\-\.]?\s*/i,'').trim();
     const parts = [];
     if(first) parts.push(first);
-    for(let i=subjIdx+1; i<Math.min(lines.length, subjIdx+10); i++){
+    for(let i=subjIdx+1; i<Math.min(lines.length, subjIdx+12); i++){
       const l = lines[i];
-      if(/^(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|From\s*:|To\s*:|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|Issue|File\s*No|No\.)\b/i.test(l)) break;
+      if(/^(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Dt\.|From\s*:|To\s*:|Sir|Madam|Dear|Encl|Copy to|Copy|Department|Station|Issued\s*by|Issue|File\s*No|No\.)\b/i.test(l)) break;
       if(/^_+$/.test(l)) break;
       parts.push(l);
       if(/[.!?]$/.test(l) && parts.join(' ').length > 25) break;
@@ -680,7 +707,7 @@ function parseDocMetaFromText(text){
     subject = parts.join(' ').replace(/\s{2,}/g,' ').trim();
   }
   if(!subject){
-    const m = joined.match(/\b(Sub|Subject)\b\s*[:\-\.]?\s*([^\n]{5,400})/i);
+    const m = (joined.match(/\b(Sub|Subject)\b\s*[:\-\.]?\s*([^\n]{5,500})/i) || flat.match(/\b(Sub|Subject)\b\s*[:\-\.]?\s*(.{5,500}?)(?=\s+\b(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|From|To|Sir|Madam|Dear|Encl|Copy)\b|$)/i));
     if(m) subject = String(m[2]||'').trim();
   }
 
@@ -690,24 +717,27 @@ function parseDocMetaFromText(text){
     let first = lines[fromIdx].replace(/^From\b\s*[:\-\.]?\s*/i,'').trim();
     const parts = [];
     if(first) parts.push(first);
-    for(let i=fromIdx+1; i<Math.min(lines.length, fromIdx+4); i++){
+    for(let i=fromIdx+1; i<Math.min(lines.length, fromIdx+5); i++){
       const l = lines[i];
-      if(/^(To|Sub|Subject|Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|File\s*No|No\.)\b/i.test(l)) break;
+      if(/^(To|Sub|Subject|Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Dt\.|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|File\s*No|No\.)\b/i.test(l)) break;
       if(/^_+$/.test(l)) break;
       if(/^[A-Za-z ]{2,20}\s*:/.test(l) && !/^[A-Za-z .,&()\/-]+$/.test(l)) break;
       parts.push(l);
-      if(parts.join(' ').length > 160) break;
+      if(parts.join(' ').length > 180) break;
     }
     issuedBy = parts.join(' ').replace(/\s{2,}/g,' ').trim();
   }
   if(!issuedBy){
-    const m = joined.match(/\bFrom\b\s*[:\-\.]?\s*([^\n]{2,160})/i);
+    const m = (joined.match(/\bFrom\b\s*[:\-\.]?\s*([^\n]{2,180})/i) || flat.match(/\bFrom\b\s*[:\-\.]?\s*(.{2,180}?)(?=\s+\b(To|Sub|Subject|Ref\.?\s*No\.?|Reference|Dated|Date|Sir|Madam|Dear)\b|$)/i));
     if(m) issuedBy = String(m[1]||'').trim();
   }
 
-  subject = subject.replace(/^[-:\s]+/,'').trim();
-  refNo = refNo.replace(/\s*(Dated|Date)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
-  issuedBy = issuedBy.replace(/\s*(Dated|Date|Ref\.?\s*No\.?)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
+  // cleanup
+  subject = subject.replace(/^[-:\s]+/,'').replace(/\s{2,}/g,' ').trim();
+  refNo = refNo.replace(/\s*(Dated|Date|Dt\.|Subject|Sub)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
+  issuedBy = issuedBy.replace(/\s*(Dated|Date|Dt\.|Ref\.?\s*No\.?|Reference|Subject|Sub|To)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
+  // if ref no still contains trailing junk after common separators, keep first sensible chunk
+  if(refNo.length > 80){ const m = refNo.match(/^([A-Za-z0-9\/.\-() ]{3,80}?)(?:\s{2,}|\s+(?:Dated|Date|Subject|Sub|From|To)\b|$)/i); if(m) refNo = m[1].trim(); }
   return {refNo, subject, dateStr, issuedBy};
 }
 
@@ -942,6 +972,12 @@ async function printViewers(){
       if(docDate){
         reqDateVal = fmtDateLong_(addDaysDate(docDate, 15)); // Required completion date = issue date + 15 calendar days
       }
+      // Final fallback: filename often contains Ref No (e.g. "01 of 2026 (SN Dy.CMM DEU2026 1).pdf")
+      if(!refNoVal){
+        const fname = String(s.pdf_name || s.file_name || s.filename || s.name || '').replace(/\.[Pp][Dd][Ff]$/, '');
+        const fm = fname.match(/[\(\[]\s*([A-Za-z]{1,10}[^\)\]]{4,120})\s*[\)\]]/);
+        if(fm) refNoVal = fm[1].replace(/[_]+/g,' ').trim();
+      }
     }
   } catch(e) {
     console.warn('PDF header read failed for print report, using sheet values:', e);
@@ -951,6 +987,13 @@ async function printViewers(){
   if(!reqDateVal && s.date){
     const d = parseDateFlexible(s.date);
     if(d) reqDateVal = fmtDateLong_(addDaysDate(d, 15));
+  }
+
+  // If selected row carries file name, use it as extra ref-no fallback.
+  if(!refNoVal){
+    const fname = String(s.pdf_name || s.file_name || s.filename || s.name || '').replace(/\.[Pp][Dd][Ff]$/, '');
+    const fm = fname.match(/[\(\[]\s*([A-Za-z]{1,10}[^\)\]]{4,120})\s*[\)\]]/);
+    if(fm) refNoVal = fm[1].replace(/[_]+/g,' ').trim();
   }
 
   const refNo = esc(refNoVal);
