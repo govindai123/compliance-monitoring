@@ -955,78 +955,14 @@ async function printViewers(){
   let titleVal = String(s.subject || s.title || '').trim();
   let issuedByVal = String(s.issued_by || s.issuedBy || '').trim();
   let reqDateVal = String(s.required_completion_date || '').trim();
-  let dateDetectedFromPdf = false;
+  // Report values come from the backend Google Sheet saved for this circular.
   const updatedOn = esc(new Date().toLocaleString());
 
-  // Read Ref No / Subject / From(Issued by) / Issue date from the actual staff notice / tech circular PDF.
-  let metaIssueDateStr = '';
-  try {
-    if(s.id){
-      const data = await api('getCircularPdf', {circular_id: s.id});
-      const text = await extractPdfText(data.base64);
-      const meta = parseDocMetaFromText(text);
-      if(!refNoVal && meta.refNo) refNoVal = meta.refNo;          // Ref. No.: / Ref. No: / Reference No from actual notice/circular
-      if(!titleVal && meta.subject) titleVal = meta.subject;       // Text after first "Subject"/"Sub"
-      if(!issuedByVal && meta.issuedBy) issuedByVal = meta.issuedBy; // Text after first "From"
-      const pdfIssueDateStr = String(meta.dateStr || '').trim();
-      if(pdfIssueDateStr && !metaIssueDateStr) metaIssueDateStr = pdfIssueDateStr;
-      const docDate = parseDateFlexible(pdfIssueDateStr || metaIssueDateStr); // "Dated"/"Date" from top of notice/circular
-      if(docDate && !dateDetectedFromPdf){
-        reqDateVal = fmtDateDDMMYYYY_(addDaysDate(docDate, 15)); // Issue date + 15 calendar days = DD-MM-YYYY
-        dateDetectedFromPdf = true;
-      }
-      // Final fallback: filename often contains Ref No (e.g. "01 of 2026 (SN Dy.CMM DEU2026 1).pdf")
-      if(!refNoVal){
-        const fname = String((data && data.file_name) || s.pdf_name || s.file_name || s.filename || s.name || '').replace(/\.[Pp][Dd][Ff]$/, '');
-        const fm = fname.match(/[\(\[]\s*([A-Za-z]{1,10}[^\)\]]{4,120})\s*[\)\]]/);
-        if(fm) refNoVal = fm[1].replace(/[_]+/g,' ').trim();
-      }
-    }
-  } catch(e) {
-    console.warn('PDF header read failed for print report, using sheet values:', e);
-  }
-
-  // Fallback: if PDF date not found, compute from sheet date (+15 days) but NEVER from today.
-  if(!dateDetectedFromPdf && s.date){
+  // Required completion date = issue date saved in the backend Google Sheet + 15 calendar days.
+  if(s.date){
     const d = parseDateFlexible(s.date);
-    if(d){
-      if(!metaIssueDateStr) metaIssueDateStr = String(s.date || '').trim();
-      reqDateVal = fmtDateDDMMYYYY_(addDaysDate(d, 15));
-    }
+    if(d) reqDateVal = fmtDateDDMMYYYY_(addDaysDate(d, 15));
   }
-
-  // If selected row carries file name, use it as extra ref-no fallback.
-  if(!refNoVal){
-    const fname = String(s.pdf_name || s.file_name || s.filename || s.name || '').replace(/\.[Pp][Dd][Ff]$/, '');
-    const fm = fname.match(/[\(\[]\s*([A-Za-z]{1,10}[^\)\]]{4,120})\s*[\)\]]/);
-    if(fm) refNoVal = fm[1].replace(/[_]+/g,' ').trim();
-  }
-
-  // Manual fallback for scanned/image PDFs or unusual layouts where auto-detect fails.
-  // Prompts are shown only for missing fields; prefilled with best guess.
-  try {
-    if(!refNoVal){
-      const v = prompt('Document reference no. not detected from PDF.\nEnter Document reference no. (e.g., SN/Dy.CMM/DEU2026/1):', refNoVal || '');
-      if(v !== null) refNoVal = String(v).trim();
-    }
-    if(!titleVal){
-      const v = prompt('Document title/description (Subject) not detected from PDF.\nEnter Subject / Document title-description:', titleVal || '');
-      if(v !== null) titleVal = String(v).trim();
-    }
-    if(!issuedByVal){
-      const v = prompt('Issued by not detected from PDF.\nEnter Issued by (text after first "From", e.g., Dy.CMM,AIESL-NR):', issuedByVal || '');
-      if(v !== null) issuedByVal = String(v).trim();
-    }
-    if(!dateDetectedFromPdf){
-      const v = prompt('Issue date not detected from PDF.\nEnter issue date (Dated/Date), e.g. 27-06-2026.\nRequired completion date will be auto-calculated as Issue date + 15 calendar days:', metaIssueDateStr || String(s.date||'').trim() || '');
-      if(v !== null && String(v).trim()){
-        metaIssueDateStr = String(v).trim();
-        const d = parseDateFlexible(metaIssueDateStr);
-        if(d) reqDateVal = fmtDateDDMMYYYY_(addDaysDate(d, 15));
-        else reqDateVal = metaIssueDateStr;
-      }
-    }
-  } catch(e) { console.warn('Manual fallback skipped:', e); }
 
   // Normalize any inherited backend required date to DD-MM-YYYY; do NOT recalculate from required date.
   if(reqDateVal && !/^\d{1,2}-\d{1,2}-\d{4}$/.test(reqDateVal)){
