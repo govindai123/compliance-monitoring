@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -611,6 +611,12 @@ function fmtDateLong_(d){
   return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
 }
 
+
+function fmtDateLong_(d){
+  if(!d || isNaN(d.getTime())) return '';
+  const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
 function parseDocMetaFromText(text){
   const t = String(text || '').replace(/\r/g,'');
   const lines = t.split('\n').map(s=>s.trim()).filter(Boolean);
@@ -619,41 +625,54 @@ function parseDocMetaFromText(text){
   let refNo = '';
   let subject = '';
   let dateStr = '';
+  let issuedBy = '';
 
+  // Date / Issue date: look for "Dated" or "Date" (from top of notice/circular)
   const datePatterns = [
     /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
     /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i,
     /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
-    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i
+    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i,
+    /(?:\bDated\b\s*[:\-]?\s*)(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})/i,
+    /(?:\bDate\b\s*[:\-]?\s*)(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})/i
   ];
   for(const re of datePatterns){
     const m = joined.match(re);
     if(m){ dateStr = m[1].trim(); break; }
   }
   if(!dateStr){
-    const top = lines.slice(0, 30).join(' ');
-    const m = top.match(/\b(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})\b/);
+    // fallback: first date-like token near top
+    const top = lines.slice(0, 40).join(' ');
+    const m = top.match(/\b(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})\b/) || top.match(/\b(\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9},?\s+\d{4})\b/i);
     if(m) dateStr = m[1].trim();
   }
 
+  // Document reference no: "Ref. No.: / Ref. No: / Ref No / Reference No"
   const refPatterns = [
-    /(?:\bRef\.?\s*No\.?\b\s*[:\-]?\s*)([A-Za-z0-9\/.\-() ]{4,120})/i,
-    /(?:\bReference\.?\s*No\.?\b\s*[:\-]?\s*)([A-Za-z0-9\/.\-() ]{4,120})/i,
-    /(?:\bDocument\s*Reference\s*No\.?\b\s*[:\-]?\s*)([A-Za-z0-9\/.\-() ]{4,120})/i
+    /(?:\bRef\.?\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i,
+    /(?:\bReference\.?\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i,
+    /(?:\bDocument\s*Reference\s*No\.?\b\s*[:\-\.]?\s*)([A-Za-z0-9\/.\-() ]{3,140})/i
   ];
   for(const re of refPatterns){
     const m = joined.match(re);
     if(m){ refNo = m[1].trim().replace(/\s{2,}/g,' '); break; }
   }
+  if(!refNo){
+    for(const l of lines.slice(0, 60)){
+      const m = l.match(/^(?:Ref\.?\s*No\.?|Reference\.?\s*No\.?)\s*[:\-\.]?\s*(.+)$/i);
+      if(m){ refNo = m[1].trim(); break; }
+    }
+  }
 
-  const subjIdx = lines.findIndex(l => /^Sub(ject)?\b\s*[:\-]?/i.test(l));
+  // Subject / Document title-description: first "Subject" / "Sub" from beginning
+  const subjIdx = lines.findIndex(l => /^(Sub|Subject)\b\s*[:\-\.]?/i.test(l));
   if(subjIdx >= 0){
-    let first = lines[subjIdx].replace(/^Sub(ject)?\b\s*[:\-]?\s*/i,'').trim();
+    let first = lines[subjIdx].replace(/^(Sub|Subject)\b\s*[:\-\.]?\s*/i,'').trim();
     const parts = [];
     if(first) parts.push(first);
-    for(let i=subjIdx+1; i<Math.min(lines.length, subjIdx+8); i++){
+    for(let i=subjIdx+1; i<Math.min(lines.length, subjIdx+10); i++){
       const l = lines[i];
-      if(/^(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|From|To|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|Issue|File\s*No|No\.)\b/i.test(l)) break;
+      if(/^(Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|From\s*:|To\s*:|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|Issue|File\s*No|No\.)\b/i.test(l)) break;
       if(/^_+$/.test(l)) break;
       parts.push(l);
       if(/[.!?]$/.test(l) && parts.join(' ').length > 25) break;
@@ -661,13 +680,35 @@ function parseDocMetaFromText(text){
     subject = parts.join(' ').replace(/\s{2,}/g,' ').trim();
   }
   if(!subject){
-    const m = joined.match(/\bSubject\b\s*[:\-]?\s*([^\n]{5,300})/i);
-    if(m) subject = m[1].trim();
+    const m = joined.match(/\b(Sub|Subject)\b\s*[:\-\.]?\s*([^\n]{5,400})/i);
+    if(m) subject = String(m[2]||'').trim();
+  }
+
+  // Issued by: text followed by the first "From" (from beginning)
+  const fromIdx = lines.findIndex(l => /^From\b\s*[:\-\.]?/i.test(l));
+  if(fromIdx >= 0){
+    let first = lines[fromIdx].replace(/^From\b\s*[:\-\.]?\s*/i,'').trim();
+    const parts = [];
+    if(first) parts.push(first);
+    for(let i=fromIdx+1; i<Math.min(lines.length, fromIdx+4); i++){
+      const l = lines[i];
+      if(/^(To|Sub|Subject|Ref\.?\s*No\.?|Reference\s*No\.?|Dated|Date|Sir|Madam|Dear|Encl|Copy|Department|Station|Issued\s*by|File\s*No|No\.)\b/i.test(l)) break;
+      if(/^_+$/.test(l)) break;
+      if(/^[A-Za-z ]{2,20}\s*:/.test(l) && !/^[A-Za-z .,&()\/-]+$/.test(l)) break;
+      parts.push(l);
+      if(parts.join(' ').length > 160) break;
+    }
+    issuedBy = parts.join(' ').replace(/\s{2,}/g,' ').trim();
+  }
+  if(!issuedBy){
+    const m = joined.match(/\bFrom\b\s*[:\-\.]?\s*([^\n]{2,160})/i);
+    if(m) issuedBy = String(m[1]||'').trim();
   }
 
   subject = subject.replace(/^[-:\s]+/,'').trim();
-  refNo = refNo.replace(/\s*(Dated|Date)\b.*$/i,'').trim();
-  return {refNo, subject, dateStr};
+  refNo = refNo.replace(/\s*(Dated|Date)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
+  issuedBy = issuedBy.replace(/\s*(Dated|Date|Ref\.?\s*No\.?)\b.*$/i,'').replace(/\s{2,}/g,' ').trim();
+  return {refNo, subject, dateStr, issuedBy};
 }
 
 function parseDateFlexible(v){
@@ -681,7 +722,175 @@ function parseDateFlexible(v){
   return isNaN(d.getTime()) ? null : d;
 }
 function addDaysDate(d, days){ const n = new Date(d.getTime()); n.setDate(n.getDate()+days); return n; }
-function fmtDateLongLocal(d){
+
+function speakLong(text, opts){
+  stopReading();
+  if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') { alert('Speech is not supported in this browser.'); return; }
+  const parts = String(text||'').replace(/\s+/g,' ').trim().match(/.{1,700}(\s|$)/g) || [];
+  let i = 0;
+  const voice = pickVoice(opts.lang || 'en-IN');
+  if(!voice && !String(opts.lang||'').toLowerCase().startsWith('en')){
+    $('readerMsg').textContent = 'No voice installed for selected language on this device. Text was translated; install a system voice for this language to hear it.';
+  } else {
+    $('readerMsg').textContent = 'Reading aloud...';
+  }
+  const next = () => {
+    if(i >= parts.length){ if($('readerMsg').textContent === 'Reading aloud...') $('readerMsg').textContent = 'Finished reading.'; return; }
+    const u = new SpeechSynthesisUtterance(parts[i++]);
+    u.lang = opts.lang || 'en-IN';
+    if(voice) u.voice = voice;
+    u.rate = opts.rate || 0.9;
+    u.pitch = 1; u.volume = 1;
+    u.onend = next;
+    u.onerror = () => { $('readerMsg').textContent = 'Could not read this text in the selected language on this device.'; };
+    window.speechSynthesis.speak(u);
+  };
+  next();
+}
+
+async function translateText(text, targetLang){
+  const target = (targetLang || 'en').split('-')[0].toLowerCase();
+  if(!target || target === 'en') return text;
+  const chunks = String(text || '').match(/[\s\S]{1,2500}/g) || [];
+  let out = '';
+  for(let i=0; i<chunks.length; i++){
+    $('readerMsg').textContent = `⏳ Translating (${i+1}/${chunks.length})...`;
+    const res = await api('translate', {text: chunks[i], target: targetLang, source:'en'});
+    out += (out ? ' ' : '') + (res.text || '');
+  }
+  return out;
+}
+
+async function getCircularReadText(c, lang){
+  const data = await api('getCircularPdf', {circular_id: c.id});
+  const bodyText = await extractPdfText(data.base64);
+  const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
+  let full = intro + (bodyText ? ' ' + bodyText : ' The PDF text could not be extracted. Please use Open in new tab.');
+  if(!(lang || '').toLowerCase().startsWith('en')){
+    full = await translateText(full, lang);
+  }
+  return full;
+}
+
+function toggleReaderText(){
+  const w = $('readerTextWrap');
+  if(!w) return;
+  w.classList.toggle('hide');
+}
+
+async function showTranslatedText(){
+  if(!pdfOpenState || !pdfOpenState.id){ msg($('status'), 'Open a Tech Circular first.'); return; }
+  const c = circulars.find(x=>x.id===pdfOpenState.id);
+  if(!c){ alert('Circular not found.'); return; }
+  const lang = $('ttsLang').value || 'en-IN';
+  $('readerMsg').textContent = '⏳ Preparing translated text...';
+  try {
+    const full = await getCircularReadText(c, lang);
+    $('readerText').textContent = full;
+    $('readerTextWrap').classList.remove('hide');
+    $('readerMsg').textContent = 'Translated text ready.';
+  } catch(e){
+    $('readerMsg').textContent = '';
+    alert(e.message || 'Could not prepare text.');
+  }
+}
+
+async function readAndListen(){
+  if(!pdfOpenState || !pdfOpenState.id){ msg($('status'), 'Open a Tech Circular first.'); return; }
+  const c = circulars.find(x=>x.id===pdfOpenState.id);
+  if(!c){ alert('Circular not found.'); return; }
+  const lang = $('ttsLang').value || 'en-IN';
+  const rate = parseFloat($('ttsRate').value || '0.9') || 0.9;
+  $('readerMsg').textContent = '⏳ Preparing text to read...';
+  speak('Please wait. Preparing the circular for reading.', {lang:'en-IN', rate:0.95});
+  try {
+    const full = await getCircularReadText(c, lang);
+    $('readerText').textContent = full;
+    $('readerTextWrap').classList.remove('hide');
+    $('readerMsg').textContent = 'Reading aloud...';
+    speakLong(full, {lang, rate});
+  } catch(e){
+    $('readerMsg').textContent = '';
+    alert(e.message || 'Could not read this circular.');
+  }
+}
+
+async function closePdf(){
+  stopReading();
+  const state = pdfOpenState;
+  if(pdfTimer){ clearInterval(pdfTimer); pdfTimer = null; }
+  pdfOpenState = null;
+  $('pdfModal').classList.add('hide');
+  $('pdfFrame').src = '';
+  const rt = $('readerText'); if(rt) rt.textContent = '';
+  const rw = $('readerTextWrap'); if(rw) rw.classList.add('hide');
+  const rm = $('readerMsg'); if(rm) rm.textContent = '';
+  if(state && current && current.role === 'viewer' && !state.markedRead){
+    $('status').innerHTML = '<span class="hint err">Circular closed before 2 minutes. Status remains: Opened but not read.</span>';
+    await refreshAll().catch(()=>{});
+  }
+}
+
+function renderDashboardCirculars(list){
+  $('dashCircRows').innerHTML = list.length ? list.map(c=>{
+    const action = current.role==='admin' ? `<button class="btn small" onclick="openViewers('${c.id}')">Viewers</button>` : '';
+    return `<tr><td>${esc(c.sl)}</td><td>${esc(c.subject)}</td><td>${c.viewed} / ${c.total}</td><td>${c.pending}</td><td>${action}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="muted">No circulars found.</td></tr>';
+}
+
+function openViewers(id){ show('viewers', id); }
+
+async function loadViewers(circularId, fromUser){
+  const req = ++viewerRequest;
+  const selected = circularId || $('viewerSel').value || '';
+  $('viewerMsg').innerHTML = '<div class="hint">⏳ Update in progress... Please wait while the selected circular data is being loaded.</div>';
+  $('viewerRows').innerHTML = '<tr><td colspan="7" class="muted">Loading...</td></tr>';
+  $('viewersMeta').textContent = 'Update in progress...';
+  if(fromUser) speak('Update in progress. Please wait.');
+  try {
+    const data = await api('circularViewers',{circular_id: selected});
+    if(req !== viewerRequest) return;
+    viewerData = data;
+    $('viewerSel').innerHTML = data.circulars.map(c=>`<option value="${esc(c.id)}" ${data.selected && String(data.selected.id)===String(c.id)?'selected':''}>${esc(c.sl)}. ${esc(c.subject)}</option>`).join('');
+    $('viewersCount').textContent = data.viewed_count + ' / ' + data.total + ' viewed';
+    const selectedName = data.selected ? ((data.selected.sl ? data.selected.sl + '. ' : '') + data.selected.subject) : 'Selected option';
+    $('viewersMeta').textContent = data.selected ? ('Updated: ' + selectedName + ' • ' + data.pending_count + ' pending • ' + new Date().toLocaleString()) : '';
+    $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">No viewers found.</td></tr>';
+    $('viewerMsg').innerHTML = `<div class="hint ok">✅ Updated. ${esc(selectedName)} loaded.</div>`;
+    if(fromUser) speak('Updated. Selected option from the menu has been loaded.');
+  } catch(e){
+    if(req !== viewerRequest) return;
+    msg($('viewerMsg'), e.message);
+    $('viewerRows').innerHTML = '<tr><td colspan="7" class="muted">Could not load.</td></tr>';
+  }
+}
+
+async function downloadViewers(){
+  const id = $('viewerSel').value;
+  if(!id){ msg($('viewerMsg'), 'Select a circular first.'); return; }
+  try {
+    const data = await api('downloadViewers',{circular_id:id});
+    const blob = new Blob([data.csv], {type:'text/csv;charset=utf-8;'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = data.filename || 'viewers.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+    msg($('viewerMsg'), 'Download started. (For the AIESL FTM C16 printable format, use "Print viewers list".)', 'ok');
+  } catch(e){ msg($('viewerMsg'), e.message); }
+}
+
+async function saveViewersReport(){
+  const id = $('viewerSel').value;
+  if(!id){ msg($('viewerMsg'), 'Select a circular first.'); return; }
+  try {
+    const data = await api('saveViewersReport',{circular_id:id});
+    msg($('viewerMsg'), data.message || 'Viewer report saved to Google Drive.', 'ok');
+    if(data.file_url) $('viewerMsg').innerHTML += ` <a href="${esc(data.file_url)}" target="_blank" rel="noopener">Open report</a>`;
+  } catch(e){ msg($('viewerMsg'), e.message); }
+}
+
+function fmtDateLong_(d){
   if(!d || isNaN(d.getTime())) return '';
   const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
   return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
@@ -710,6 +919,7 @@ async function printViewers(){
   let refNoVal = String(s.document_reference_no || s.reference_no || s.ref_no || s.ref || '').trim();
   const docType = esc(s.document_type || 'Tech Circular');
   let titleVal = String(s.subject || s.title || '').trim();
+  let issuedByVal = String(s.issued_by || s.issuedBy || '').trim();
   let reqDateVal = String(s.required_completion_date || '').trim();
   const updatedOn = esc(new Date().toLocaleString());
 
@@ -719,31 +929,33 @@ async function printViewers(){
   w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Read, Understood and Sign-Log</title></head><body style="font:14px Arial,sans-serif;padding:20px">Preparing report... please wait.</body></html>');
   w.document.close();
 
-  // Read Subject / Ref No / Date from the actual staff notice / tech circular PDF.
+  // Read Ref No / Subject / From(Issued by) / Issue date from the actual staff notice / tech circular PDF.
   try {
     if(s.id){
       const data = await api('getCircularPdf', {circular_id: s.id});
       const text = await extractPdfText(data.base64);
       const meta = parseDocMetaFromText(text);
-      if(meta.subject) titleVal = meta.subject; // Subject text from actual notice/circular
-      if(meta.refNo) refNoVal = meta.refNo;
-      const docDate = parseDateFlexible(meta.dateStr);
+      if(meta.refNo) refNoVal = meta.refNo;          // Ref. No.: / Ref. No: / Reference No from actual notice/circular
+      if(meta.subject) titleVal = meta.subject;       // Text after first "Subject"/"Sub"
+      if(meta.issuedBy) issuedByVal = meta.issuedBy; // Text after first "From"
+      const docDate = parseDateFlexible(meta.dateStr); // "Dated"/"Date" from top of notice/circular
       if(docDate){
-        reqDateVal = fmtDateLongLocal(addDaysDate(docDate, 15)); // Notice/circular date + 15 calendar days
+        reqDateVal = fmtDateLong_(addDaysDate(docDate, 15)); // Required completion date = issue date + 15 calendar days
       }
     }
   } catch(e) {
     console.warn('PDF header read failed for print report, using sheet values:', e);
   }
 
-  // Fallback: compute from sheet date (+15 days) only if PDF date not found. Never use today's date.
+  // Fallback: if PDF date not found, compute from sheet date (+15 days) but NEVER from today.
   if(!reqDateVal && s.date){
     const d = parseDateFlexible(s.date);
-    if(d) reqDateVal = fmtDateLongLocal(addDaysDate(d, 15));
+    if(d) reqDateVal = fmtDateLong_(addDaysDate(d, 15));
   }
 
   const refNo = esc(refNoVal);
   const title = esc(titleVal);
+  const issuedBy = esc(issuedByVal);
   const reqDate = esc(reqDateVal);
 
   w.document.open();
@@ -789,7 +1001,7 @@ async function printViewers(){
       <tr><td class="meta-label">Document reference no.</td><td>${refNo}</td></tr>
       <tr><td class="meta-label">Document Type</td><td>${docType}</td></tr>
       <tr><td class="meta-label">Document title/description</td><td>${title}</td></tr>
-      <tr><td class="meta-label">Issued by</td><td></td></tr>
+      <tr><td class="meta-label">Issued by</td><td>${issuedBy}</td></tr>
     </table>
 
     <div style="height:8px"></div>
@@ -810,12 +1022,18 @@ async function printViewers(){
       </tbody>
     </table>
 
-    <table class="footer-grid" style="margin-top:8px">
+    <table class="footer-grid" style="margin-top:8px;table-layout:fixed">
+      <colgroup>
+        <col style="width:24%">
+        <col style="width:18%">
+        <col style="width:24%">
+        <col style="width:34%">
+      </colgroup>
       <tr>
         <td class="meta-label">Required completion date:</td>
         <td>${reqDate}</td>
         <td class="meta-label">Actual completion date:</td>
-        <td></td>
+        <td style="height:28px"></td>
       </tr>
     </table>
 
@@ -840,6 +1058,7 @@ async function printViewers(){
   </body></html>`);
   w.document.close(); w.focus(); setTimeout(()=>w.print(), 350);
 }
+
 function renderDocs(){
   $('docRows').innerHTML = documents.length ? documents.map(d=>{
     const del = current.role==='admin' ? ` <button class="btn small danger" onclick="delDoc('${d.id}')">Delete</button>` : '';
