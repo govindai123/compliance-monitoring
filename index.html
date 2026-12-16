@@ -118,15 +118,15 @@
       </div>
       <div id="circularMetaCard" class="card hide">
         <div class="card-head"><h3>Print report details for selected circular</h3><span class="pill">Admin only</span></div>
-        <p class="muted small" style="margin-top:0">These values are saved against the selected Staff Notice / Tech Circular and are used by "Print viewers list". PDF reading is only a fallback.</p>
+        <p class="muted small" style="margin-top:0">These values are saved against the selected Staff Notice / Tech Circular and are used by "Print viewers list". Issued by is column J; Date of issue is column K in the backend sheet.</p>
         <div class="form-stack two-col">
           <label>Document reference no. (Ref. No.)<input id="metaRefNo" placeholder="e.g. SN/Dy.CMM/DEU2026/1"></label>
           <label>Document title/description (Subject)<input id="metaSubject" placeholder="e.g. COMMUNICATION WITH DGCA OFFICIALS REGARDING LICENSING AND OTHER OFFICIAL MATTERS"></label>
-          <label>Issued by (From)<input id="metaIssuedBy" placeholder="e.g. Dy.CMM, AIESL-NR"></label>
-          <label>Issue date (Dated / Date)<input id="metaIssueDate" placeholder="e.g. 27-06-2026"></label>
+          <label>Issued by (column J)<input id="metaIssuedBy" placeholder="e.g. Dy.CMM, AIESL-NR"></label>
+          <label>Date of issue (column K)<input id="metaIssueDate" placeholder="e.g. 27-06-2026"></label>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px"><button id="metaSaveBtn" class="btn primary" onclick="saveCircularMeta()">Save details</button><span id="metaMsg"></span></div>
-        <div class="muted small" style="margin-top:8px">Required completion date is calculated automatically as Issue date + 15 calendar days (e.g. 27-06-2026 → 12-07-2026).</div>
+        <div class="muted small" style="margin-top:8px">Required completion date is calculated automatically as Date of issue + 14 calendar days (e.g. 27-06-2026 → 11-07-2026).</div>
       </div>
       </section>
       <section id="documents" class="hide"><div id="uploadCard" class="card"><h3>Upload a file</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><input type="file" id="uploadFile"><button class="btn primary" onclick="uploadDoc()">Upload</button></div><div id="uploadMsg"></div></div><div class="card"><h3>Available files</h3><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div></section>
@@ -958,10 +958,10 @@ async function printViewers(){
   // Report values come from the backend Google Sheet saved for this circular.
   const updatedOn = esc(new Date().toLocaleString());
 
-  // Required completion date = issue date saved in the backend Google Sheet + 15 calendar days.
+  // Required completion date = Date of issue (backend sheet column K) + 14 calendar days.
   if(s.date){
     const d = parseDateFlexible(s.date);
-    if(d) reqDateVal = fmtDateDDMMYYYY_(addDaysDate(d, 15));
+    if(d) reqDateVal = fmtDateDDMMYYYY_(addDaysDate(d, 14));
   }
 
   // Normalize any inherited backend required date to DD-MM-YYYY; do NOT recalculate from required date.
@@ -1148,7 +1148,7 @@ function fillCircularMetaForm(sel){
   $('metaRefNo').value = sel ? String(sel.document_reference_no || sel.reference_no || sel.ref_no || '') : '';
   $('metaSubject').value = sel ? String(sel.subject || sel.title || '') : '';
   $('metaIssuedBy').value = sel ? String(sel.issued_by || sel.issuedBy || '') : '';
-  $('metaIssueDate').value = sel ? String(sel.date || sel.date_long || '') : '';
+  $('metaIssueDate').value = sel ? String(sel.date_of_issue || sel.date || sel.date_long || '') : '';
   $('metaMsg').innerHTML = '';
 }
 
