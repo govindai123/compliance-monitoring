@@ -172,6 +172,18 @@
     <iframe id="pdfFrame" class="pdf-frame" title="Tech Circular PDF"></iframe>
   </div>
 </div>
+<div id="printModal" class="pdf-modal hide" onclick="if(event.target===this) closePrintReport()">
+  <div class="pdf-box">
+    <div class="pdf-head">
+      <div>
+        <h3>Printable viewers list</h3>
+        <div class="muted small">Click Print, then this panel closes automatically and you return to the dashboard.</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:flex-start"><button class="btn primary small" type="button" onclick="printReport()">Print</button><button class="btn small" type="button" onclick="closePrintReport()">Close</button></div>
+    </div>
+    <iframe id="printFrame" class="pdf-frame" title="Printable viewers list"></iframe>
+  </div>
+</div>
 <script>
 const API_URL = (new URLSearchParams(location.search).get('api') || localStorage.getItem('gas_api') || 'https://script.google.com/macros/s/AKfycbyvii0vtNHRxvhD_ZfFKVeUJoY_GWRhZT8bF-_Dfh6i103KsdWszifvV9Bla0fKtWpy/exec').trim();
 localStorage.setItem('gas_api', API_URL);
@@ -243,7 +255,7 @@ async function init(){
   $('apiLabel').textContent = API_URL;
   $('sap').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('password').focus(); } });
   $('password').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); login(); } });
-  document.addEventListener('keydown', e => { if(e.key === 'Escape') closePdf(); });
+  document.addEventListener('keydown', e => { if(e.key === 'Escape'){ closePdf(); closePrintReport(); } });
   document.addEventListener('change', e => {
     const el = e.target;
     if(!el || el.tagName !== 'SELECT') return;
@@ -975,21 +987,9 @@ async function printViewers(){
   const issuedBy = esc(issuedByVal).replace(/\n/g,'<br>');
   const reqDate = esc(reqDateVal);
 
-  const w = window.open('', '_blank');
-  if(!w){ alert('Allow pop-ups to print the viewers list.'); return; }
-  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Read, Understood and Sign-Log</title></head><body style="font:14px Arial,sans-serif;padding:20px">Preparing report... please wait.</body></html>');
-  w.document.close();
-
-  w.document.open();
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8">
+  closePdf();
+  const reportHtml = `<!doctype html><html><head><meta charset="utf-8">
   <title>Read, Understood and Sign-Log - ${title}</title>
-  <script>
-  function printAndReturn(){ window.print(); }
-  window.addEventListener('afterprint', function(){
-    try { if(window.opener) window.opener.focus(); } catch(e){}
-    try { window.close(); } catch(e){}
-  });
-  <\/script>
   <style>
     @page { size: A4 portrait; margin: 12mm; }
     body{font:12px/1.35 Arial, sans-serif;color:#111;padding:10px}
@@ -1006,11 +1006,8 @@ async function printViewers(){
     .note ol{margin:4px 0 0 18px;padding:0}
     .signoff{margin-top:14px;font-size:12px}
     .muted{color:#555}
-    .no-print{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px}
-    .no-print button{font:12px Arial,sans-serif;padding:6px 12px;cursor:pointer}
-    @media print{body{padding:0}.no-print{display:none!important}}
+    @media print{body{padding:0}}
   </style></head><body>
-    <div class="no-print"><button type="button" onclick="printAndReturn()">Print</button><button type="button" onclick="window.close()">Close</button><span class="small muted">After printing, this window closes automatically.</span></div>
     <div class="form-no">FORM No.: AIESL/FTM/1.1/C16&nbsp;&nbsp; ISSUE-4, REV-0, JUN 2026</div>
     <div class="title">READ, UNDERSTOOD AND SIGN-LOG</div>
 
@@ -1087,8 +1084,10 @@ async function printViewers(){
       </ol>
     </div>
     <div class="small muted" style="margin-top:8px">Generated on ${updatedOn} &nbsp;|&nbsp; ${viewerData.viewed_count} viewed / ${viewerData.total} total</div>
-  </body></html>`);
-  w.document.close(); w.focus();
+  </body></html>`;
+  const f = $('printFrame');
+  f.srcdoc = reportHtml;
+  $('printModal').classList.remove('hide');
 }
 
 function renderDocs(){
@@ -1151,6 +1150,21 @@ async function sendReminder(){
   }
   catch(e){ msg($('remMsg'), e.message); }
   finally { $('remSendBtn').disabled = false; }
+}
+
+function printReport(){
+  const f = $('printFrame');
+  const cw = f && f.contentWindow;
+  if(!cw || !cw.document || cw.document.readyState !== 'complete'){ alert('Report is still loading. Please wait a moment.'); return; }
+  cw.addEventListener('afterprint', function(){ closePrintReport(); }, {once:true});
+  cw.focus();
+  cw.print();
+}
+function closePrintReport(){
+  if(!$('printModal')) return;
+  $('printModal').classList.add('hide');
+  const f = $('printFrame');
+  if(f){ try{ f.srcdoc = ''; }catch(e){} }
 }
 
 function fillCircularMetaForm(sel){
