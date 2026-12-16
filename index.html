@@ -115,7 +115,20 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn primary" onclick="downloadViewers()">Download Excel/CSV</button><button class="btn" onclick="saveViewersReport()">Save report to Google Drive</button><button class="btn" onclick="printViewers()">Print viewers list</button></div>
         <div id="viewerMsg"></div><div id="viewersMeta" class="muted small" style="margin:12px 0"></div>
         <table class="table"><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Status</th><th>Opened On</th><th>Viewed On</th><th>Duration</th></tr></thead><tbody id="viewerRows"></tbody></table>
-      </div></section>
+      </div>
+      <div id="circularMetaCard" class="card hide">
+        <div class="card-head"><h3>Print report details for selected circular</h3><span class="pill">Admin only</span></div>
+        <p class="muted small" style="margin-top:0">These values are saved against the selected Staff Notice / Tech Circular and are used by "Print viewers list". PDF reading is only a fallback.</p>
+        <div class="form-stack two-col">
+          <label>Document reference no. (Ref. No.)<input id="metaRefNo" placeholder="e.g. SN/Dy.CMM/DEU2026/1"></label>
+          <label>Document title/description (Subject)<input id="metaSubject" placeholder="e.g. COMMUNICATION WITH DGCA OFFICIALS REGARDING LICENSING AND OTHER OFFICIAL MATTERS"></label>
+          <label>Issued by (From)<input id="metaIssuedBy" placeholder="e.g. Dy.CMM, AIESL-NR"></label>
+          <label>Issue date (Dated / Date)<input id="metaIssueDate" placeholder="e.g. 27-06-2026"></label>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px"><button id="metaSaveBtn" class="btn primary" onclick="saveCircularMeta()">Save details</button><span id="metaMsg"></span></div>
+        <div class="muted small" style="margin-top:8px">Required completion date is calculated automatically as Issue date + 15 calendar days (e.g. 27-06-2026 → 12-07-2026).</div>
+      </div>
+      </section>
       <section id="documents" class="hide"><div id="uploadCard" class="card"><h3>Upload a file</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><input type="file" id="uploadFile"><button class="btn primary" onclick="uploadDoc()">Upload</button></div><div id="uploadMsg"></div></div><div class="card"><h3>Available files</h3><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div></section>
       <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Queries</h3><div id="qList" class="muted">No queries.</div></div></section>
       <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder(this.value,true)"></select></label><div id="remLoad" class="hint" style="margin-top:10px">Select a circular to load viewer status.</div></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button id="remSendBtn" class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
@@ -296,6 +309,7 @@ async function entered(){
   const badge=$('roleBadge'); badge.textContent=current.role.toUpperCase(); badge.className='role-badge '+current.role;
   $('nav-reminder').classList.toggle('hide', current.role!=='admin');
   $('nav-viewers').classList.toggle('hide', current.role!=='admin');
+  $('circularMetaCard').classList.toggle('hide', current.role!=='admin');
   $('uploadCard').classList.toggle('hide', current.role!=='admin');
   $('queryFormCard').classList.toggle('hide', current.role!=='viewer');
   document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers') ? current.role!=='admin' : (v==='query' ? current.role!=='viewer' : false); btn.classList.toggle('hide', hide); });
@@ -591,6 +605,7 @@ async function loadViewers(circularId, fromUser){
     $('viewersMeta').textContent = data.selected ? ('Updated: ' + selectedName + ' • ' + data.pending_count + ' pending • ' + new Date().toLocaleString()) : '';
     $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">No viewers found.</td></tr>';
     $('viewerMsg').innerHTML = `<div class="hint ok">✅ Updated. ${esc(selectedName)} loaded.</div>`;
+    fillCircularMetaForm(data.selected);
     if(fromUser) speak('Updated. Selected option from the menu has been loaded.');
   } catch(e){
     if(req !== viewerRequest) return;
@@ -868,6 +883,7 @@ async function loadViewers(circularId, fromUser){
     $('viewersMeta').textContent = data.selected ? ('Updated: ' + selectedName + ' • ' + data.pending_count + ' pending • ' + new Date().toLocaleString()) : '';
     $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>`<tr><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`).join('') : '<tr><td colspan="7" class="muted">No viewers found.</td></tr>';
     $('viewerMsg').innerHTML = `<div class="hint ok">✅ Updated. ${esc(selectedName)} loaded.</div>`;
+    fillCircularMetaForm(data.selected);
     if(fromUser) speak('Updated. Selected option from the menu has been loaded.');
   } catch(e){
     if(req !== viewerRequest) return;
@@ -1189,6 +1205,37 @@ async function sendReminder(){
   }
   catch(e){ msg($('remMsg'), e.message); }
   finally { $('remSendBtn').disabled = false; }
+}
+
+function fillCircularMetaForm(sel){
+  if(!$('circularMetaCard')) return;
+  $('metaRefNo').value = sel ? String(sel.document_reference_no || sel.reference_no || sel.ref_no || '') : '';
+  $('metaSubject').value = sel ? String(sel.subject || sel.title || '') : '';
+  $('metaIssuedBy').value = sel ? String(sel.issued_by || sel.issuedBy || '') : '';
+  $('metaIssueDate').value = sel ? String(sel.date || sel.date_long || '') : '';
+  $('metaMsg').innerHTML = '';
+}
+
+async function saveCircularMeta(){
+  const id = $('viewerSel').value;
+  if(!id){ msg($('metaMsg'), 'Select a circular first.'); return; }
+  const btn = $('metaSaveBtn');
+  btn.disabled = true;
+  msg($('metaMsg'), 'Saving...');
+  try {
+    const data = await api('saveCircularMeta', {
+      circular_id: id,
+      reference_no: $('metaRefNo').value.trim(),
+      subject: $('metaSubject').value.trim(),
+      issued_by: $('metaIssuedBy').value.trim(),
+      date: $('metaIssueDate').value.trim()
+    });
+    const savedMessage = data.message || 'Report details saved.';
+    msg($('metaMsg'), savedMessage, 'ok');
+    await loadViewers(id, false);
+    msg($('metaMsg'), savedMessage, 'ok');
+  } catch(e){ msg($('metaMsg'), e.message); }
+  finally { btn.disabled = false; }
 }
 
 init();
