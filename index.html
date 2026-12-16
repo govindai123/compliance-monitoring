@@ -949,12 +949,13 @@ async function printViewers(){
       const data = await api('getCircularPdf', {circular_id: s.id});
       const text = await extractPdfText(data.base64);
       const meta = parseDocMetaFromText(text);
-      if(meta.refNo) refNoVal = meta.refNo;          // Ref. No.: / Ref. No: / Reference No from actual notice/circular
-      if(meta.subject) titleVal = meta.subject;       // Text after first "Subject"/"Sub"
-      if(meta.issuedBy) issuedByVal = meta.issuedBy; // Text after first "From"
-      metaIssueDateStr = String(meta.dateStr || '').trim();
-      const docDate = parseDateFlexible(metaIssueDateStr); // "Dated"/"Date" from top of notice/circular
-      if(docDate){
+      if(!refNoVal && meta.refNo) refNoVal = meta.refNo;          // Ref. No.: / Ref. No: / Reference No from actual notice/circular
+      if(!titleVal && meta.subject) titleVal = meta.subject;       // Text after first "Subject"/"Sub"
+      if(!issuedByVal && meta.issuedBy) issuedByVal = meta.issuedBy; // Text after first "From"
+      const pdfIssueDateStr = String(meta.dateStr || '').trim();
+      if(pdfIssueDateStr && !metaIssueDateStr) metaIssueDateStr = pdfIssueDateStr;
+      const docDate = parseDateFlexible(pdfIssueDateStr || metaIssueDateStr); // "Dated"/"Date" from top of notice/circular
+      if(docDate && !dateDetectedFromPdf){
         reqDateVal = fmtDateDDMMYYYY_(addDaysDate(docDate, 15)); // Issue date + 15 calendar days = DD-MM-YYYY
         dateDetectedFromPdf = true;
       }
