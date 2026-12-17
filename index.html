@@ -109,7 +109,7 @@
     </div>
     <div class="mobile-top-actions"><button class="btn" type="button" onclick="backToMenu()">? Back to Menu</button></div>
     <div class="content" id="contentArea">
-      <section id="dashboard"><h3 id="welcome"></h3><div class="stat-grid"><div class="stat-card"><strong id="sCirc">0</strong><span class="muted small">Tech Circulars</span></div><div class="stat-card"><strong id="sDocs">0</strong><span class="muted small">Library</span></div><div class="stat-card"><strong id="sQueries">0</strong><span class="muted small">Queries</span></div><div class="stat-card"><strong id="sUnread">0</strong><span class="muted small">Pending to read</span></div><div class="stat-card"><strong id="sViewers">0</strong><span class="muted small">Viewers</span></div></div><div class="card"><div class="card-head"><h3>Viewer status by Tech Circular</h3><span class="pill" id="dashViewerTotal">0 viewers</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Viewed</th><th>Pending</th><th>Action</th></tr></thead><tbody id="dashCircRows"></tbody></table></div><div class="card"><h3>Status</h3><div id="status" class="small muted"></div></div></section>
+      <section id="dashboard"><h3 id="welcome"></h3><div class="stat-grid"><div class="stat-card"><strong id="sCirc">0</strong><span class="muted small">Tech Circulars</span></div><div class="stat-card"><strong id="sDocs">0</strong><span class="muted small">Library</span></div><div class="stat-card"><strong id="sQueries">0</strong><span class="muted small">Open Queries</span></div><div class="stat-card"><strong id="sUnread">0</strong><span class="muted small">Pending to read</span></div><div class="stat-card"><strong id="sViewers">0</strong><span class="muted small">Viewers</span></div></div><div class="card"><div class="card-head"><h3>Viewer status by Tech Circular</h3><span class="pill" id="dashViewerTotal">0 viewers</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Viewed</th><th>Pending</th><th>Action</th></tr></thead><tbody id="dashCircRows"></tbody></table></div><div class="card"><div class="card-head"><h3>Queries (Open) & Resolutions</h3><span class="pill" id="dashQCount">0</span></div><div id="dashQueries" class="muted small">No queries.</div></div><div class="card"><h3>Status</h3><div id="status" class="small muted"></div></div></section>
       <section id="circular" class="hide"><div id="circularUploadCard" class="card hide"><h3>Upload Tech Circular / Staff Notice</h3><p class="muted small" style="margin-top:-4px">Admin only. Upload a PDF here; it will be saved to the Tech Circular Drive folder.</p><div class="form-stack"><label>Type<select id="cUploadType"><option value="Tech Circular">Tech Circular</option><option value="Staff Notice">Staff Notice</option></select></label><label>SL / Number<input id="cUploadSl" placeholder="e.g. 16"></label><label>Subject<input id="cUploadSubject" placeholder="Circular subject"></label><label>Date<input id="cUploadDate" placeholder="e.g. 27-06-2026"></label><label>Applicability<input id="cUploadApplicability" placeholder="e.g. All WB staff"></label><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><input type="file" id="cUploadFile" accept="application/pdf,.pdf"><button class="btn primary" type="button" onclick="uploadCircular()">Upload Circular</button></div></div><div id="cUploadMsg"></div></div><div class="card"><div class="card-head"><h3>Index of Tech Circulars</h3><span class="pill" id="circCount">0</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Date</th><th>Applicability</th><th>Status</th></tr></thead><tbody id="circRows"></tbody></table></div></section>
       <section id="viewers" class="hide"><div class="card"><div class="card-head"><h3>Viewers List</h3><span class="pill" id="viewersCount">0 / 0 viewed</span></div>
         <label style="max-width:620px">Tech Circular<select id="viewerSel" onchange="loadViewers(this.value,true)"></select></label>
@@ -130,8 +130,8 @@
         <div class="muted small" style="margin-top:8px">Required completion date is calculated automatically as Date of issue + 14 calendar days (e.g. 27-06-2026 → 11-07-2026).</div>
       </div>
       </section>
-      <section id="documents" class="hide"><div class="card"><h3>Library</h3><p class="muted small" style="margin-top:-4px">Available files.</p><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div></section>
-      <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Tech Circular / Staff Notice<select id="qCircular"></select></label><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Queries</h3><div id="qList" class="muted">No queries.</div></div></section>
+      <section id="documents" class="hide"><div class="card"><h3>Library</h3><p class="muted small" style="margin-top:-4px">Available files and resolved/closed queries.</p><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div><div class="card"><div class="card-head"><h3>Resolved Queries (Closed)</h3><span class="pill" id="resolvedCount">0</span></div><div id="resolvedQueries" class="muted small">No resolved queries.</div></div></section>
+      <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Tech Circular / Staff Notice<select id="qCircular"></select></label><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Open Queries (visible to everyone)</h3><div id="qList" class="muted">No open queries.</div></div></section>
       <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder(this.value,true)"></select></label><div id="remLoad" class="hint" style="margin-top:10px">Select a circular to load viewer status.</div></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button id="remSendBtn" class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
     </div></div></div>
 <div id="pdfModal" class="pdf-modal hide" onclick="if(event.target===this) closePdf()">
@@ -324,8 +324,8 @@ async function entered(){
   $('nav-viewers').classList.toggle('hide', current.role!=='admin');
   $('circularMetaCard').classList.toggle('hide', current.role!=='admin');
   const cuc = $('circularUploadCard'); if(cuc) cuc.classList.toggle('hide', current.role!=='admin');
-  $('queryFormCard').classList.toggle('hide', current.role!=='viewer');
-  document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers') ? current.role!=='admin' : (v==='query' ? current.role!=='viewer' : false); btn.classList.toggle('hide', hide); });
+  $('queryFormCard').classList.toggle('hide', current.role!=='admin' ? false : false);
+  document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers') ? current.role!=='admin' : false; btn.classList.toggle('hide', hide); });
   $('welcome').textContent='Welcome, '+current.name;
   $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait while latest data is being loaded.</span>';
   show('dashboard');
@@ -596,6 +596,32 @@ async function closePdf(){
     $('status').innerHTML = '<span class="hint err">Circular closed before 2 minutes. Status remains: Opened but not read.</span>';
     await refreshAll().catch(()=>{});
   }
+}
+
+function renderResolvedQueries(){
+  const closed = queries.filter(q => String(q.status||'Open').toLowerCase() === 'closed');
+  const el = $('resolvedQueries'); const cnt=$('resolvedCount');
+  if(cnt) cnt.textContent = closed.length;
+  if(!el) return;
+  if(!closed.length){ el.innerHTML = '<div class="muted small">No resolved queries.</div>'; return; }
+  el.innerHTML = closed.map(q=> qBlock(q,true)).join('');
+}
+function qBlock(q, closed){
+  const replies = Array.isArray(q.replies) ? q.replies : [];
+  const repHtml = replies.length ? '<div style="margin:8px 0 0 10px;padding-left:10px;border-left:2px solid #e5e9f0">' + replies.map(r=>`<div class="small" style="margin:6px 0"><b>${esc(r.by||'')}</b> <span class="muted">(${esc(r.role||'')}) ${esc(r.at||'')}</span><div>${esc(r.message||'')}</div></div>`).join('') + '</div>' : '<div class="muted small" style="margin-top:6px">No replies.</div>';
+  const circ = q.circular_subject ? `<div class="muted small">Circular: ${esc(q.circular_subject)}</div>` : '';
+  const pill = closed ? '<span class="pill success">Closed</span>' : '<span class="pill warning">Open</span>';
+  return `<div class="query-item"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(q.subject)}</b>${circ}<div class="muted small">${esc(q.name)} (SAP ${esc(q.sap)}) ${esc(q.posted_at||'')}</div></div>${pill}</div><p style="margin:8px 0 0 0">${esc(q.message)}</p>${repHtml}${closed && q.closed_at?`<div class="muted small" style="margin-top:6px">Closed by ${esc(q.closed_by||'')} on ${esc(q.closed_at)}</div>`:''}</div>`;
+}
+function renderDashboardQueries(){
+  const el = $('dashQueries'); const cnt=$('dashQCount');
+  if(!el) return;
+  const open = queries.filter(q => String(q.status||'Open').toLowerCase() !== 'closed');
+  const closed = queries.filter(q => String(q.status||'Open').toLowerCase() === 'closed');
+  if(cnt) cnt.textContent = open.length + ' open / ' + closed.length + ' closed';
+  if(!queries.length){ el.innerHTML = '<div class="muted small">No queries.</div>'; return; }
+  const show = open.concat(closed).slice(0,6);
+  el.innerHTML = show.map(q=> qBlock(q, String(q.status||'Open').toLowerCase()==='closed')).join('') + (queries.length>6?`<div class="muted small">Showing latest ${show.length} of ${queries.length}.</div>`:'');
 }
 
 function renderDashboardCirculars(list){
@@ -879,13 +905,6 @@ async function closePdf(){
   }
 }
 
-function renderDashboardCirculars(list){
-  $('dashCircRows').innerHTML = list.length ? list.map(c=>{
-    const action = current.role==='admin' ? `<button class="btn small" onclick="openViewers('${c.id}')">Viewers</button>` : '';
-    return `<tr><td>${esc(c.sl)}</td><td>${esc(c.subject)}</td><td>${c.viewed} / ${c.total}</td><td>${c.pending}</td><td>${action}</td></tr>`;
-  }).join('') : '<tr><td colspan="5" class="muted">No circulars found.</td></tr>';
-}
-
 function openViewers(id){ show('viewers', id); }
 
 async function loadViewers(circularId, fromUser){
@@ -1152,24 +1171,23 @@ async function closeQuery(id){
   catch(e){ if(msgEl) msg(msgEl, e.message); else alert(e.message); }
 }
 function renderQueries(){
-  if(!queries.length){ $('qList').innerHTML = 'No queries.'; return; }
-  $('qList').innerHTML = queries.map(q=>{
+  const open = queries.filter(q => String(q.status||'Open').toLowerCase() !== 'closed');
+  if(!open.length){ $('qList').innerHTML = '<div class="muted">No open queries.</div>'; renderResolvedQueries(); renderDashboardQueries(); return; }
+  $('qList').innerHTML = open.map(q=>{
     const replies = Array.isArray(q.replies) ? q.replies : [];
     const repHtml = replies.length ? '<div style="margin:8px 0 0 10px;padding-left:10px;border-left:2px solid #e5e9f0">' + replies.map(r=>`<div class="small" style="margin:6px 0"><b>${esc(r.by||'')}</b> <span class="muted">(${esc(r.role||'')}) ${esc(r.at||'')}</span><div>${esc(r.message||'')}</div></div>`).join('') + '</div>' : '<div class="muted small" style="margin-top:6px">No replies yet.</div>';
-    const status = String(q.status||'Open');
-    const closed = status.toLowerCase() === 'closed';
-    const pill = closed ? '<span class="pill">Closed</span>' : '<span class="pill warning">Open</span>';
-    const canReply = !closed;
-    const canClose = !closed && (current.role==='admin' || String(q.sap)===String(current.sap));
+    const canClose = current.role==='admin';
     const circ = q.circular_subject ? `<div class="muted small">Circular: ${esc(q.circular_subject)}</div>` : '';
     return `<div class="query-item">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(q.subject)}</b>${circ}<div class="muted small">${esc(q.name)} (SAP ${esc(q.sap)}) ${esc(q.posted_at||'')}</div></div>${pill}</div>
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(q.subject)}</b>${circ}<div class="muted small">${esc(q.name)} (SAP ${esc(q.sap)}) ${esc(q.posted_at||'')}</div></div><span class="pill warning">Open</span></div>
       <p style="margin:8px 0 0 0">${esc(q.message)}</p>
       ${repHtml}
-      ${canReply ? `<div style="margin-top:10px"><textarea id="qreply_${esc(q.id)}" rows="2" placeholder="Write a reply..." style="width:100%"></textarea><div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn small primary" onclick="replyQuery('${esc(q.id)}')">Reply</button>${canClose?`<button class="btn small" onclick="closeQuery('${esc(q.id)}')">Close query</button>`:''}</div></div>` : (canClose?`<div style="margin-top:8px"><button class="btn small" onclick="closeQuery('${esc(q.id)}')">Close query</button></div>`:'')}
+      <div style="margin-top:10px"><textarea id="qreply_${esc(q.id)}" rows="2" placeholder="Write a reply / resolution..." style="width:100%"></textarea><div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn small primary" onclick="replyQuery('${esc(q.id)}')">Reply</button>${canClose?`<button class="btn small" onclick="closeQuery('${esc(q.id)}')">Close query</button>`:''}</div></div>
       <div id="qaction_${esc(q.id)}"></div>
     </div>`;
   }).join('');
+  renderResolvedQueries();
+  renderDashboardQueries();
 }
 
 async function loadReminder(circularId, fromUser){
