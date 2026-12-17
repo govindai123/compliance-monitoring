@@ -19,6 +19,7 @@
   .form-stack{display:flex;flex-direction:column;gap:14px;margin-top:18px}label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:13px}
   input,select,textarea{width:100%;padding:10px 12px;border:1px solid #d6dde8;border-radius:8px;font:inherit}
   .hint{margin-top:14px;padding:12px 14px;border-radius:8px;background:#eff6ff;color:#1e40af;font-size:13px}.hint.err{background:#fef2f2;color:#991b1b}.hint.ok{background:#ecfdf5;color:#166534}
+  .wait-spin{display:inline-block;width:14px;height:14px;border:2px solid #bfdbfe;border-top-color:#1e40af;border-radius:50%;animation:spin 0.8s linear infinite;vertical-align:-3px;margin-right:6px}@keyframes spin{to{transform:rotate(360deg)}}
   .app-shell{display:flex;min-height:100vh}.sidebar{width:240px;flex:0 0 240px;background:linear-gradient(180deg,var(--navy),#0b1e36);color:#dbe6f5;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
   .sidebar-brand{display:flex;align-items:center;gap:12px;padding:22px 18px;border-bottom:1px solid rgba(255,255,255,.08)}.sidebar-brand strong{display:block;color:#fff}.sidebar-brand span{font-size:11px;color:#8fa8c8}
   .nav{padding:18px 12px;display:flex;flex-direction:column;gap:4px;flex:1}.nav a{color:#b9cbe2;padding:11px 14px;border-radius:8px}.nav a:hover,.nav a.active{background:var(--blue);color:#fff;text-decoration:none}
@@ -110,7 +111,7 @@
     <div class="mobile-top-actions"><button class="btn" type="button" onclick="backToMenu()">? Back to Menu</button></div>
     <div class="content" id="contentArea">
       <section id="dashboard"><h3 id="welcome"></h3><div class="stat-grid"><div class="stat-card"><strong id="sCirc">0</strong><span class="muted small">Tech Circulars</span></div><div class="stat-card"><strong id="sDocs">0</strong><span class="muted small">Library</span></div><div class="stat-card"><strong id="sQueries">0</strong><span class="muted small">Open Queries</span></div><div class="stat-card"><strong id="sUnread">0</strong><span class="muted small">Pending to read</span></div><div class="stat-card"><strong id="sViewers">0</strong><span class="muted small">Viewers</span></div></div><div class="card"><div class="card-head"><h3>Viewer status by Tech Circular</h3><span class="pill" id="dashViewerTotal">0 viewers</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Viewed</th><th>Pending</th><th>Action</th></tr></thead><tbody id="dashCircRows"></tbody></table></div><div class="card"><div class="card-head"><h3>Queries (Open) & Resolutions</h3><span class="pill" id="dashQCount">0</span></div><div id="dashQueries" class="muted small">No queries.</div></div><div class="card"><h3>Status</h3><div id="status" class="small muted"></div></div></section>
-      <section id="circular" class="hide"><div id="circularUploadCard" class="card hide"><h3>Upload Tech Circular / Staff Notice</h3><p class="muted small" style="margin-top:-4px">Admin only. Upload a PDF here; it will be saved to the Tech Circular Drive folder.</p><div class="form-stack"><label>Type<select id="cUploadType"><option value="Tech Circular">Tech Circular</option><option value="Staff Notice">Staff Notice</option></select></label><label>SL / Number<input id="cUploadSl" placeholder="e.g. 16"></label><label>Subject<input id="cUploadSubject" placeholder="Circular subject"></label><label>Date<input id="cUploadDate" placeholder="e.g. 27-06-2026"></label><label>Applicability<input id="cUploadApplicability" placeholder="e.g. All WB staff"></label><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><input type="file" id="cUploadFile" accept="application/pdf,.pdf"><button class="btn primary" type="button" onclick="uploadCircular()">Upload Circular</button></div></div><div id="cUploadMsg"></div></div><div class="card"><div class="card-head"><h3>Index of Tech Circulars</h3><span class="pill" id="circCount">0</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Date</th><th>Applicability</th><th>Status</th></tr></thead><tbody id="circRows"></tbody></table></div></section>
+      <section id="circular" class="hide"><div id="circularUploadCard" class="card hide"><h3>Upload Tech Circular / Staff Notice</h3><p class="muted small" style="margin-top:-4px">Admin only. Upload a PDF here; it will be saved to the Tech Circular Drive folder.</p><div class="form-stack"><label>Type<select id="cUploadType"><option value="Tech Circular">Tech Circular</option><option value="Staff Notice">Staff Notice</option></select></label><label>Document Ref. No.<input id="cUploadRefNo" placeholder="e.g. SN/Dy.CMM/DEU2026/1"></label><label>Issued by<input id="cUploadIssuedBy" placeholder="e.g. Dy.CMM, AIESL-NR"></label><label>Subject<input id="cUploadSubject" placeholder="Circular subject"></label><label>Date<input id="cUploadDate" placeholder="e.g. 27-06-2026"></label><label>Applicability<input id="cUploadApplicability" placeholder="e.g. All WB staff"></label><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><input type="file" id="cUploadFile" accept="application/pdf,.pdf"><button class="btn primary" type="button" onclick="uploadCircular()">Upload Circular</button></div></div><div id="cUploadMsg"></div></div><div class="card"><div class="card-head"><h3>Index of Tech Circulars</h3><span class="pill" id="circCount">0</span></div><table class="table"><thead><tr><th>SL</th><th>Subject</th><th>Date</th><th>Applicability</th><th>Status</th></tr></thead><tbody id="circRows"></tbody></table></div></section>
       <section id="viewers" class="hide"><div class="card"><div class="card-head"><h3>Viewers List</h3><span class="pill" id="viewersCount">0 / 0 viewed</span></div>
         <label style="max-width:620px">Tech Circular<select id="viewerSel" onchange="loadViewers(this.value,true)"></select></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn primary" onclick="downloadViewers()">Download Excel/CSV</button><button class="btn" onclick="saveViewersReport()">Save report to Google Drive</button><button class="btn" onclick="printViewers()">Print viewers list</button></div>
@@ -288,6 +289,8 @@ async function login(){
   const password = $('password').value;
   if(!/^\d{6,}$/.test(sap)){ msg($('loginMsg'), 'Enter the complete SAP number.'); $('sap').focus(); return; }
   if(!password){ msg($('loginMsg'), 'Enter your password.'); $('password').focus(); return; }
+  $('loginMsg').innerHTML = '<div class="hint"><span class="wait-spin"></span> Signing in... please wait.</div>';
+  speak('Please wait. Signing in.');
   try {
     const data = await api('login', {sap, password});
     token = data.token; localStorage.setItem('cm_token', token); current = data.user;
@@ -327,13 +330,14 @@ async function entered(){
   $('queryFormCard').classList.toggle('hide', current.role!=='admin' ? false : false);
   document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers') ? current.role!=='admin' : false; btn.classList.toggle('hide', hide); });
   $('welcome').textContent='Welcome, '+current.name;
-  $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait while latest data is being loaded.</span>';
+  $('status').innerHTML = '<span class="hint"><span class="wait-spin"></span> Update in progress... Please wait while latest data is being loaded.</span>';
+  speak('Please wait. Dashboard is loading.');
   show('dashboard');
   await refreshAll();
 }
 
 async function refreshAll(){
-  $('status').innerHTML = '<span class="hint">⏳ Update in progress... Please wait while latest data is being loaded.</span>';
+  $('status').innerHTML = '<span class="hint"><span class="wait-spin"></span> Update in progress... Please wait while latest data is being loaded.</span>';
   try {
     const [d,c,docs,qs] = await Promise.all([api('dashboard'), api('listCirculars'), api('listDocuments'), api('listQueries')]);
     $('sCirc').textContent=d.stats.circulars; $('sDocs').textContent=d.stats.documents; $('sQueries').textContent=(d.stats.open_queries!=null ? d.stats.open_queries : d.stats.queries); $('sUnread').textContent=d.stats.unread; $('sViewers').textContent=d.stats.viewers||0;
@@ -1129,7 +1133,8 @@ async function uploadCircular(){
   const f = $('cUploadFile').files[0];
   $('cUploadMsg').innerHTML='';
   const subject = $('cUploadSubject').value.trim();
-  const sl = $('cUploadSl').value.trim();
+  const refNo = $('cUploadRefNo').value.trim();
+  const issuedBy = $('cUploadIssuedBy').value.trim();
   const date = $('cUploadDate').value.trim();
   const applicability = $('cUploadApplicability').value.trim();
   const type = $('cUploadType').value;
@@ -1138,8 +1143,8 @@ async function uploadCircular(){
   msg($('cUploadMsg'),'Uploading... please wait.','ok');
   try {
     const b64 = await new Promise((resolve,reject)=>{ const r=new FileReader(); r.onload=()=>resolve(String(r.result).split(',')[1]); r.onerror=reject; r.readAsDataURL(f); });
-    await api('uploadCircular',{type, sl, subject, date, applicability, file_name:f.name, mime_type:f.type||'application/pdf', file_base64:b64});
-    $('cUploadFile').value=''; $('cUploadSubject').value=''; $('cUploadSl').value=''; $('cUploadDate').value=''; $('cUploadApplicability').value='';
+    await api('uploadCircular',{type, reference_no:refNo, issued_by:issuedBy, subject, date, applicability, file_name:f.name, mime_type:f.type||'application/pdf', file_base64:b64});
+    $('cUploadFile').value=''; $('cUploadSubject').value=''; $('cUploadRefNo').value=''; $('cUploadIssuedBy').value=''; $('cUploadDate').value=''; $('cUploadApplicability').value='';
     msg($('cUploadMsg'),'Uploaded successfully.','ok');
     await refreshAll();
   } catch(e){ msg($('cUploadMsg'), e.message); }
