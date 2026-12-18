@@ -483,12 +483,27 @@ function b64ToUint8(b64){
 }
 
 async function extractPdfText(base64){
-  if(!window.pdfjsLib) throw new Error('PDF reader library did not load.');
-  if(window.pdfjsLib.GlobalWorkerOptions) window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  if(!window.pdfjsLib) throw new Error('PDF reader library (pdf.js) did not load. Check internet/CDN access.');
+  const pdfjsLib = window.pdfjsLib;
+  if(pdfjsLib.GlobalWorkerOptions){
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
   const data = b64ToUint8(base64);
   const signature = String.fromCharCode.apply(null, Array.from(data.subarray(0,5)));
-  if(signature !== '%PDF-') throw new Error('The file returned for reading is not a valid PDF. Please re-upload the PDF.');
-  const pdf = await window.pdfjsLib.getDocument({data}).promise;
+  if(signature !== '%PDF-') throw new Error('The file returned for reading is not a valid PDF (got "' + signature + '"). Please re-upload the PDF.');
+  let pdf;
+  try {
+    pdf = await pdfjsLib.getDocument({data}).promise;
+  } catch(e1) {
+    // Fallback for environments where the pdf.js worker fails to load
+    try {
+      pdf = await pdfjsLib.getDocument({data, disableWorker: true}).promise;
+    } catch(e2) {
+      const m1 = e1 && e1.message ? e1.message : String(e1);
+      const m2 = e2 && e2.message ? e2.message : String(e2);
+      throw new Error('PDF parse failed: ' + m1 + (m2 && m2 !== m1 ? ' | fallback: ' + m2 : ''));
+    }
+  }
   let text = '';
   const maxPages = Math.min(pdf.numPages, 25);
   for(let p=1;p<=maxPages;p++){
@@ -582,14 +597,16 @@ async function getCircularReadText(c, lang){
   let bodyText = '';
   let extractFailed = false;
   let fetchError = '';
+  let extractError = '';
   try {
     const data = await api('getCircularPdf', {circular_id: c.id});
     try {
       if(data.text) bodyText = String(data.text);
       else if(data.base64) bodyText = await extractPdfText(data.base64);
-      else extractFailed = true;
+      else { extractFailed = true; extractError = 'No PDF data returned by server.'; }
     } catch(e){
       extractFailed = true;
+      extractError = (e && e.message) ? e.message : String(e);
       console.warn('PDF text extraction failed:', e);
     }
   } catch(e){
@@ -601,9 +618,9 @@ async function getCircularReadText(c, lang){
   if(fetchError){
     note = ` PDF content could not be loaded (${fetchError}). Reading the available circular details only.`;
   } else if(extractFailed){
-    note = ' The PDF content could not be extracted from the stored file. Reading the available circular details instead.';
+    note = ` The PDF content could not be extracted from the stored file (${extractError}). Reading the available circular details instead.`;
   } else if(!bodyText){
-    note = ' The PDF contains no selectable text. Reading the available circular details instead.';
+    note = ' The PDF contains no selectable text (it may be a scanned/image PDF). Reading the available circular details instead.';
   }
   let full = intro + note + (bodyText ? ' ' + bodyText : '');
   if(!(lang || '').toLowerCase().startsWith('en')){
@@ -931,14 +948,16 @@ async function getCircularReadText(c, lang){
   let bodyText = '';
   let extractFailed = false;
   let fetchError = '';
+  let extractError = '';
   try {
     const data = await api('getCircularPdf', {circular_id: c.id});
     try {
       if(data.text) bodyText = String(data.text);
       else if(data.base64) bodyText = await extractPdfText(data.base64);
-      else extractFailed = true;
+      else { extractFailed = true; extractError = 'No PDF data returned by server.'; }
     } catch(e){
       extractFailed = true;
+      extractError = (e && e.message) ? e.message : String(e);
       console.warn('PDF text extraction failed:', e);
     }
   } catch(e){
@@ -950,9 +969,9 @@ async function getCircularReadText(c, lang){
   if(fetchError){
     note = ` PDF content could not be loaded (${fetchError}). Reading the available circular details only.`;
   } else if(extractFailed){
-    note = ' The PDF content could not be extracted from the stored file. Reading the available circular details instead.';
+    note = ` The PDF content could not be extracted from the stored file (${extractError}). Reading the available circular details instead.`;
   } else if(!bodyText){
-    note = ' The PDF contains no selectable text. Reading the available circular details instead.';
+    note = ' The PDF contains no selectable text (it may be a scanned/image PDF). Reading the available circular details instead.';
   }
   let full = intro + note + (bodyText ? ' ' + bodyText : '');
   if(!(lang || '').toLowerCase().startsWith('en')){
