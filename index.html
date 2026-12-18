@@ -525,11 +525,14 @@ function speakLong(text, opts){
   const parts = String(text||'').replace(/\s+/g,' ').trim().match(/[\s\S]{1,200}(?:\s|$)/g) || [];
   if(!parts.length){ const m = $('readerMsg'); if(m) m.textContent = 'Nothing to read.'; return; }
   const requested = String(opts.lang || 'en-IN');
-  const voice = pickVoice(requested) || pickVoice(requested.split('-')[0]) || pickVoice('en-IN');
-  const langToUse = voice ? String(voice.lang || requested) : requested;
+  const voices = getVoices();
+  const base = requested.toLowerCase().split('-')[0];
+  const voice = pickVoice(requested) || pickVoice(base);
+  const hasRequestedVoice = voices.some(v => String(v.lang||'').toLowerCase().replace('_','-').startsWith(base));
+  const langToUse = (voice && String(voice.lang||'').toLowerCase().replace('_','-').startsWith(base)) ? String(voice.lang) : requested;
   const msgEl = $('readerMsg');
-  if(msgEl) msgEl.textContent = (!voice && !requested.toLowerCase().startsWith('en'))
-    ? 'No voice installed for the selected language. Reading the translated text with an available voice.'
+  if(msgEl) msgEl.textContent = (!hasRequestedVoice && !requested.toLowerCase().startsWith('en'))
+    ? 'No local voice for this language is installed. Showing translated text; audio may use a default voice or be unavailable.'
     : 'Reading aloud...';
   if(speechStartTimer) clearTimeout(speechStartTimer);
   speechStartTimer = setTimeout(() => {
@@ -537,16 +540,16 @@ function speakLong(text, opts){
     parts.forEach((part, idx) => {
       const u = new SpeechSynthesisUtterance(part);
       u.lang = langToUse;
-      if(voice) u.voice = voice;
+      if(voice && String(voice.lang||'').toLowerCase().replace('_','-').startsWith(base)) u.voice = voice;
       u.rate = opts.rate || 0.9;
       u.pitch = 1; u.volume = 1;
       if(idx === parts.length - 1){
-        u.onend = () => { stopSpeechKeepAlive(); const el = $('readerMsg'); if(el && el.textContent === 'Reading aloud...') el.textContent = 'Finished reading.'; };
+        u.onend = () => { stopSpeechKeepAlive(); const el = $('readerMsg'); if(el && (el.textContent === 'Reading aloud...' || el.textContent.indexOf('Showing translated text') === 0)) el.textContent = 'Finished reading.'; };
       }
       u.onerror = (ev) => {
         if(ev && (ev.error === 'interrupted' || ev.error === 'canceled')) return;
         stopSpeechKeepAlive();
-        const el = $('readerMsg'); if(el) el.textContent = 'Could not read this text in the selected language on this device.';
+        const el = $('readerMsg'); if(el) el.textContent = 'Could not play audio for this language on this device. The translated text is shown above.';
       };
       try { window.speechSynthesis.speak(u); } catch(e) {}
     });
@@ -576,20 +579,32 @@ async function translateText(text, targetLang){
 }
 
 async function getCircularReadText(c, lang){
-  const data = await api('getCircularPdf', {circular_id: c.id});
   let bodyText = '';
   let extractFailed = false;
+  let fetchError = '';
   try {
-    if(data.text) bodyText = String(data.text);
-    else bodyText = await extractPdfText(data.base64);
+    const data = await api('getCircularPdf', {circular_id: c.id});
+    try {
+      if(data.text) bodyText = String(data.text);
+      else if(data.base64) bodyText = await extractPdfText(data.base64);
+      else extractFailed = true;
+    } catch(e){
+      extractFailed = true;
+      console.warn('PDF text extraction failed:', e);
+    }
   } catch(e){
-    extractFailed = true;
-    bodyText = '';
+    fetchError = (e && e.message) ? e.message : String(e);
+    console.warn('PDF fetch failed:', e);
   }
   const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
-  const note = extractFailed
-    ? ' The PDF content could not be extracted from the stored file. Reading the available circular details instead.'
-    : (bodyText ? '' : ' The PDF contains no selectable text. Reading the available circular details instead.');
+  let note = '';
+  if(fetchError){
+    note = ` PDF content could not be loaded (${fetchError}). Reading the available circular details only.`;
+  } else if(extractFailed){
+    note = ' The PDF content could not be extracted from the stored file. Reading the available circular details instead.';
+  } else if(!bodyText){
+    note = ' The PDF contains no selectable text. Reading the available circular details instead.';
+  }
   let full = intro + note + (bodyText ? ' ' + bodyText : '');
   if(!(lang || '').toLowerCase().startsWith('en')){
     full = await translateText(full, lang);
@@ -626,13 +641,11 @@ async function readAndListen(){
   if(!c){ alert('Circular not found.'); return; }
   const lang = $('ttsLang').value || 'en-IN';
   const rate = parseFloat($('ttsRate').value || '0.9') || 0.9;
-  $('readerMsg').textContent = '⏳ Preparing text to read...';
-  speak('Please wait. Preparing the circular for reading.', {lang:'en-IN', rate:0.95});
+  $('readerMsg').textContent = '? Preparing text to read...';
   try {
     const full = await getCircularReadText(c, lang);
     $('readerText').textContent = full;
     $('readerTextWrap').classList.remove('hide');
-    $('readerMsg').textContent = 'Reading aloud...';
     speakLong(full, {lang, rate});
   } catch(e){
     $('readerMsg').textContent = '';
@@ -861,11 +874,14 @@ function speakLong(text, opts){
   const parts = String(text||'').replace(/\s+/g,' ').trim().match(/[\s\S]{1,200}(?:\s|$)/g) || [];
   if(!parts.length){ const m = $('readerMsg'); if(m) m.textContent = 'Nothing to read.'; return; }
   const requested = String(opts.lang || 'en-IN');
-  const voice = pickVoice(requested) || pickVoice(requested.split('-')[0]) || pickVoice('en-IN');
-  const langToUse = voice ? String(voice.lang || requested) : requested;
+  const voices = getVoices();
+  const base = requested.toLowerCase().split('-')[0];
+  const voice = pickVoice(requested) || pickVoice(base);
+  const hasRequestedVoice = voices.some(v => String(v.lang||'').toLowerCase().replace('_','-').startsWith(base));
+  const langToUse = (voice && String(voice.lang||'').toLowerCase().replace('_','-').startsWith(base)) ? String(voice.lang) : requested;
   const msgEl = $('readerMsg');
-  if(msgEl) msgEl.textContent = (!voice && !requested.toLowerCase().startsWith('en'))
-    ? 'No voice installed for the selected language. Reading the translated text with an available voice.'
+  if(msgEl) msgEl.textContent = (!hasRequestedVoice && !requested.toLowerCase().startsWith('en'))
+    ? 'No local voice for this language is installed. Showing translated text; audio may use a default voice or be unavailable.'
     : 'Reading aloud...';
   if(speechStartTimer) clearTimeout(speechStartTimer);
   speechStartTimer = setTimeout(() => {
@@ -873,16 +889,16 @@ function speakLong(text, opts){
     parts.forEach((part, idx) => {
       const u = new SpeechSynthesisUtterance(part);
       u.lang = langToUse;
-      if(voice) u.voice = voice;
+      if(voice && String(voice.lang||'').toLowerCase().replace('_','-').startsWith(base)) u.voice = voice;
       u.rate = opts.rate || 0.9;
       u.pitch = 1; u.volume = 1;
       if(idx === parts.length - 1){
-        u.onend = () => { stopSpeechKeepAlive(); const el = $('readerMsg'); if(el && el.textContent === 'Reading aloud...') el.textContent = 'Finished reading.'; };
+        u.onend = () => { stopSpeechKeepAlive(); const el = $('readerMsg'); if(el && (el.textContent === 'Reading aloud...' || el.textContent.indexOf('Showing translated text') === 0)) el.textContent = 'Finished reading.'; };
       }
       u.onerror = (ev) => {
         if(ev && (ev.error === 'interrupted' || ev.error === 'canceled')) return;
         stopSpeechKeepAlive();
-        const el = $('readerMsg'); if(el) el.textContent = 'Could not read this text in the selected language on this device.';
+        const el = $('readerMsg'); if(el) el.textContent = 'Could not play audio for this language on this device. The translated text is shown above.';
       };
       try { window.speechSynthesis.speak(u); } catch(e) {}
     });
@@ -912,20 +928,32 @@ async function translateText(text, targetLang){
 }
 
 async function getCircularReadText(c, lang){
-  const data = await api('getCircularPdf', {circular_id: c.id});
   let bodyText = '';
   let extractFailed = false;
+  let fetchError = '';
   try {
-    if(data.text) bodyText = String(data.text);
-    else bodyText = await extractPdfText(data.base64);
+    const data = await api('getCircularPdf', {circular_id: c.id});
+    try {
+      if(data.text) bodyText = String(data.text);
+      else if(data.base64) bodyText = await extractPdfText(data.base64);
+      else extractFailed = true;
+    } catch(e){
+      extractFailed = true;
+      console.warn('PDF text extraction failed:', e);
+    }
   } catch(e){
-    extractFailed = true;
-    bodyText = '';
+    fetchError = (e && e.message) ? e.message : String(e);
+    console.warn('PDF fetch failed:', e);
   }
   const intro = `Tech Circular ${c.sl}. Subject: ${c.subject}. Date: ${c.date || 'not available'}. Applicability: ${c.applicability || 'not available'}.`;
-  const note = extractFailed
-    ? ' The PDF content could not be extracted from the stored file. Reading the available circular details instead.'
-    : (bodyText ? '' : ' The PDF contains no selectable text. Reading the available circular details instead.');
+  let note = '';
+  if(fetchError){
+    note = ` PDF content could not be loaded (${fetchError}). Reading the available circular details only.`;
+  } else if(extractFailed){
+    note = ' The PDF content could not be extracted from the stored file. Reading the available circular details instead.';
+  } else if(!bodyText){
+    note = ' The PDF contains no selectable text. Reading the available circular details instead.';
+  }
   let full = intro + note + (bodyText ? ' ' + bodyText : '');
   if(!(lang || '').toLowerCase().startsWith('en')){
     full = await translateText(full, lang);
