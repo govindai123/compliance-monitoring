@@ -175,7 +175,7 @@
     <div id="pdfAckBar" class="hide" style="padding:12px 16px;border-top:1px solid var(--line);background:#f8fafc;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
       <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#1f2937;max-width:820px;cursor:pointer">
         <input id="pdfAckCheck" type="checkbox" style="width:18px;height:18px;margin-top:2px;flex:0 0 auto" onchange="onAckChange()">
-        <span><b>Acknowledgement:</b> Please tick the box to record that you have Read, Understood and agree to sign for the same.</span>
+        <span><b>Self-declaration:</b> Read, understood and agree to sign for the same. (By ticking this checkbox, I record my Read, Understood &amp; Signed acknowledgement for this circular.)</span>
       </label>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span id="pdfAckMsg" class="muted small"></span>
@@ -408,9 +408,14 @@ function show(screen, circularId, fromBack){
   if(screen==='viewers' && current.role==='admin') loadViewers(circularId || '');
 }
 
-function statusPill(status){
+function isReadSignedStatus(status, row){
+  const s = String(status||'').toLowerCase();
+  if(row && (row.read === true || String(row.read) === 'true' || row.acknowledged === true || String(row.acknowledged) === 'true')) return true;
+  return s === 'viewed, read and understood' || /read,\s*understood\s*(&|and)\s*signed/.test(s) || s === 'read, understood & signed' || s === 'read understood and signed';
+}
+function statusPill(status, row){
+  if(isReadSignedStatus(status, row)) return '<span class="pill success">Read, Understood &amp; Signed</span>';
   const s = String(status||'');
-  if(s === 'Viewed, Read and Understood' || /read,\s*understood\s*(&|and)\s*signed/i.test(s)) return '<span class="pill success">Read, Understood &amp; Signed</span>';
   if(s === 'Opened but not read') return '<span class="pill warning">Opened but not read</span>';
   return '<span class="pill warning">Not Viewed</span>';
 }
@@ -421,8 +426,8 @@ function renderCirculars(){
   const head = $('circActionHead'); if(head) head.classList.toggle('hide', !isAdmin);
   $('circRows').innerHTML = circulars.map(c=>{
     const status = current.role==='viewer'
-      ? statusPill(c.my_status || (c.read_by_me ? 'Viewed, Read and Understood' : 'Not Viewed'))
-      : `<a onclick="openViewers('${c.id}')" title="Open viewers list"><span class="pill">${c.read_count} viewer(s)</span></a>`;
+      ? statusPill(c.my_status || (c.read_by_me ? 'Viewed, Read and Understood' : 'Not Viewed'), c)
+      : `<a onclick="openViewers('${c.id}')" title="Open viewers list"><span class="pill">${Number(c.read_count||0)} viewer(s)</span></a>`;
     const subj = `<a onclick="openCirc('${c.id}')" title="${c.pdf_url?'Open Tech Circular PDF':'PDF not found in Drive folder'}">${esc(c.subject)}</a>`;
     const del = isAdmin ? `<td><button class="btn danger small" type="button" onclick="deleteCircular('${c.id}')">Delete</button></td>` : '';
     return `<tr><td>${esc(c.sl)}</td><td>${subj}</td><td>${esc(c.date||'')}</td><td>${esc(c.applicability||'')}</td><td>${status}</td>${del}</tr>`;
@@ -442,14 +447,26 @@ async function deleteCircular(id){
   if(!confirm('Delete "' + label + '"?\n\nThis will remove it from the index/dashboard. This cannot be undone.')) return;
   $('status').innerHTML = '<span class="hint"><span class="wait-spin"></span> Deleting... Please wait.</span>';
   try {
+    let res = null;
     try {
-      await api('deleteCircular', {circular_id: id, id: id});
+      res = await api('deleteCircular', {circular_id: id, id: id});
     } catch(e1) {
       // fallback for backends using a different action name
-      await api('deleteTechCircular', {circular_id: id, id: id});
+      res = await api('deleteTechCircular', {circular_id: id, id: id});
+    }
+    // Optimistically remove from local state so the index/count updates immediately even if backend list is delayed/cached.
+    circulars = circulars.filter(x => String(x.id) !== String(id));
+    if(viewerData && viewerData.selected && String(viewerData.selected.id) === String(id)) viewerData = null;
+    renderCirculars();
+    const sCirc = $('sCirc'); if(sCirc) sCirc.textContent = String(circulars.length);
+    const dash = $('dashCircRows');
+    if(dash){
+      // keep dashboard row count in sync until refreshAll returns
+      // (full stats will be refreshed below)
     }
     await refreshAll();
-    $('status').innerHTML = '<span class="hint ok">Circular deleted.</span>';
+    const msgText = (res && (res.message || res.msg)) ? (res.message || res.msg) : 'Circular deleted.';
+    $('status').innerHTML = `<span class="hint ok">${esc(msgText)}</span>`;
   } catch(e){
     $('status').innerHTML = `<span class="hint err">${esc(e.message)}</span>`;
     alert(e.message || 'Delete failed');
@@ -482,12 +499,10 @@ async function openCirc(id){
   const isViewer = current && current.role === 'viewer';
   if(ackBar) ackBar.classList.toggle('hide', !isViewer);
   $('pdfReadStatus').innerHTML = isViewer
-    ? 'Please read the circular carefully. Then tick the acknowledgement box at the bottom and click <b>Confirm Read, Understood &amp; Sign</b> to record your response.'
+    ? 'Please scroll to the end, tick the self-declaration checkbox, and click <b>Confirm Read, Understood &amp; Sign</b> to record your response.'
     : 'Preview mode.';
 
-  if(!isViewer) return;
-  try { await api('markOpened',{circular_id:id}); } catch(e) { $('pdfReadStatus').innerHTML = `<span class="hint err">${esc(e.message)}</span>`; }
-  await refreshAll().catch(()=>{});
+  // Viewer counting is based on explicit checkbox acknowledgement only (no time-based auto mark).
 }
 
 function onAckChange(){
@@ -500,14 +515,14 @@ async function confirmReadAndSign(){
   if(!pdfOpenState || !pdfOpenState.id){ return; }
   const id = pdfOpenState.id;
   const checked = $('pdfAckCheck') && $('pdfAckCheck').checked;
-  if(!checked){ const m=$('pdfAckMsg'); if(m) m.innerHTML='<span class="hint err" style="margin:0;padding:6px 10px">Please tick the acknowledgement box first.</span>'; return; }
+  if(!checked){ const m=$('pdfAckMsg'); if(m) m.innerHTML='<span class="hint err" style="margin:0;padding:6px 10px">Please tick the self-declaration checkbox first.</span>'; return; }
   const btn = $('pdfAckBtn');
   if(btn){ btn.disabled = true; btn.textContent = 'Saving...'; }
   const ackMsg = $('pdfAckMsg'); if(ackMsg) ackMsg.textContent = '';
   $('pdfReadStatus').innerHTML = '<span class="hint"><span class="wait-spin"></span> Recording your acknowledgement... Please wait.</span>';
-  const elapsed = Math.max(1, Math.floor((Date.now() - (pdfOpenState.startedAt||Date.now())) / 1000));
   try {
-    await api('markRead',{circular_id:id, duration_seconds: elapsed, acknowledged: true, signature: 'Read, Understood & Signed'});
+    // Viewer count is based on checkbox acknowledgement only.
+    await api('markRead',{circular_id:id, duration_seconds: 0, acknowledged: true, signature: 'Read, Understood & Signed', consent_checkbox: true});
     pdfOpenState.markedRead = true;
     if(ackMsg) ackMsg.innerHTML = '<span class="hint ok" style="margin:0;padding:6px 10px">Recorded successfully.</span>';
     $('pdfReadStatus').innerHTML = '<span class="hint ok">Read, Understood &amp; Signed. Your response has been recorded.</span>';
@@ -737,8 +752,7 @@ async function closePdf(){
   const ackMsg = $('pdfAckMsg'); if(ackMsg) ackMsg.textContent = '';
   const ackBtn = $('pdfAckBtn'); if(ackBtn){ ackBtn.disabled = true; ackBtn.textContent = 'Confirm Read, Understood & Sign'; }
   if(state && current && current.role === 'viewer' && !state.markedRead){
-    $('status').innerHTML = '<span class="hint err">Circular closed without acknowledgement. Status remains: Opened but not read.</span>';
-    await refreshAll().catch(()=>{});
+    $('status').innerHTML = '<span class="hint err">Circular closed without checkbox acknowledgement. Viewer count not recorded.</span>';
   }
 }
 
@@ -793,8 +807,8 @@ async function loadViewers(circularId, fromUser){
     const selectedName = data.selected ? ((data.selected.sl ? data.selected.sl + '. ' : '') + data.selected.subject) : 'Selected option';
     $('viewersMeta').textContent = data.selected ? ('Updated: ' + selectedName + ' • ' + data.pending_count + ' pending • ' + new Date().toLocaleString()) : '';
     $('viewerRows').innerHTML = data.rows.length ? data.rows.map(r=>{
-      const green = r.read || String(r.status||'').toLowerCase().indexOf('viewed, read and understood') >= 0 || Number(r.duration_seconds||0) >= 120;
-      return `<tr class="${green?'viewer-row-green':'viewer-row-red'}"><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'))}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`;
+      const green = isReadSignedStatus(r.status, r);
+      return `<tr class="${green?'viewer-row-green':'viewer-row-red'}"><td>${esc(r.sap)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${statusPill(r.status || (r.read?'Viewed, Read and Understood':'Not Viewed'), r)}</td><td>${esc(r.opened_at||'')}</td><td>${esc(r.viewed_at||'')}</td><td>${r.duration_seconds?esc(r.duration_seconds+' sec'):''}</td></tr>`;
     }).join('') : '<tr><td colspan="7" class="muted">No viewers found.</td></tr>';
     $('viewerMsg').innerHTML = `<div class="hint ok">✅ Updated. ${esc(selectedName)} loaded.</div>`;
     fillCircularMetaForm(data.selected);
