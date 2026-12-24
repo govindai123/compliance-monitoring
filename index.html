@@ -36,6 +36,10 @@
   .pdf-box{width:min(1150px,100%);height:min(92vh,920px);background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 25px 80px rgba(0,0,0,.35)}
   .pdf-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:#f8fafc}
   .pdf-head h3{margin:0;font-size:15px}.pdf-frame{flex:1;width:100%;border:0;background:#fff}
+  .pdf-viewer{flex:1;width:100%;overflow:auto;background:#525659;padding:16px;display:flex;flex-direction:column;align-items:center;gap:14px}
+  .pdf-page{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.3);max-width:100%;line-height:0}
+  .pdf-page canvas{display:block;max-width:100%;height:auto}
+  .pdf-viewer iframe{flex:1;width:100%;min-height:100%;border:0;background:#fff}
   .reader-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;padding:10px 16px;border-bottom:1px solid var(--line);background:#fff}
   .reader-bar label{font-size:12px;color:#334155;font-weight:600}
   .reader-bar select,.reader-bar input[type=range]{padding:7px 8px;border:1px solid #cfd8e3;border-radius:8px;font:inherit}
@@ -93,7 +97,7 @@
 <div id="appScreen" class="app-shell hide">
   <aside class="sidebar"><div class="sidebar-brand"><div class="brand-mark small">CM</div><div><strong>Compliance Monitoring</strong><span>WB, AIESL, Delhi</span></div></div>
     <button class="btn menu-btn" type="button" onclick="toggleMenu()">☰ Menu</button>
-    <nav id="mainNav" class="nav"><a id="nav-dashboard" class="active" onclick="show('dashboard')">Dashboard</a><a id="nav-circular" onclick="show('circular')">Tech Circular</a><a id="nav-viewers" onclick="show('viewers')">Viewers</a><a id="nav-documents" onclick="show('documents')">Library</a><a id="nav-query" onclick="show('query')">Query</a><a id="nav-reminder" onclick="show('reminder')">Send Reminder</a></nav>
+    <nav id="mainNav" class="nav"><a id="nav-dashboard" class="active" onclick="show('dashboard')">Dashboard</a><a id="nav-circular" onclick="show('circular')">Tech Circular</a><a id="nav-viewers" onclick="show('viewers')">Viewers</a><a id="nav-documents" onclick="show('documents')">Library</a><a id="nav-query" onclick="show('query')">Query</a><a id="nav-reminder" onclick="show('reminder')">Send Reminder</a><a id="nav-users" onclick="show('users')">User IDs</a></nav>
     <div class="sidebar-foot"><span id="roleBadge" class="role-badge"></span><div style="margin-top:14px"><a onclick="logout()" style="color:#b9cbe2">Logout</a></div></div></aside>
   <div class="main"><div class="banner">Frontend on GitHub Pages. Backend on Google Apps Script + Google Sheets. <span class="small">API: <code id="apiLabel"></code></span></div>
     <div class="topbar"><div><span class="muted small">Home / <span id="crumb">Dashboard</span></span><h2 id="pageTitle">Dashboard</h2></div><div><strong id="userName"></strong> <span class="muted small" id="userSap"></span></div></div>
@@ -106,6 +110,7 @@
         <button class="btn tab-btn mobile-tab" data-screen="documents" onclick="show('documents')">Library</button>
         <button class="btn tab-btn mobile-tab" data-screen="query" onclick="show('query')">Query</button>
         <button class="btn tab-btn mobile-tab" data-screen="reminder" onclick="show('reminder')">Send Reminder</button>
+        <button class="btn tab-btn mobile-tab" data-screen="users" onclick="show('users')">User IDs</button>
       </div>
     </div>
     <div class="mobile-top-actions"><button class="btn" type="button" onclick="backToMenu()">? Back to Menu</button></div>
@@ -134,6 +139,20 @@
       <section id="documents" class="hide"><div class="card"><h3>Library</h3><p class="muted small" style="margin-top:-4px">Available files and resolved/closed queries.</p><table class="table"><thead><tr><th>File</th><th>Uploaded by</th><th>Action</th></tr></thead><tbody id="docRows"></tbody></table></div><div class="card"><div class="card-head"><h3>Resolved Queries (Closed)</h3><span class="pill" id="resolvedCount">0</span></div><div id="resolvedQueries" class="muted small">No resolved queries.</div></div></section>
       <section id="query" class="hide"><div id="queryFormCard" class="card"><h3>Post a query</h3><div class="form-stack"><label>Tech Circular / Staff Notice<select id="qCircular"></select></label><label>Subject<input id="qSubject"></label><label>Message<textarea id="qMessage" rows="5"></textarea></label><button class="btn primary" onclick="postQuery()">Post query</button></div><div id="qMsg"></div></div><div class="card"><h3>Open Queries (visible to everyone)</h3><div id="qList" class="muted">No open queries.</div></div></section>
       <section id="reminder" class="hide"><div class="card"><h3>Select a Tech Circular</h3><label style="max-width:520px">Circular<select id="remSel" onchange="loadReminder(this.value,true)"></select></label><div id="remLoad" class="hint" style="margin-top:10px">Select a circular to load viewer status.</div></div><div class="two-col"><div class="card"><h3>Viewer status</h3><table class="table"><thead><tr><th>Name</th><th>SAP</th><th>Status</th></tr></thead><tbody id="remRows"></tbody></table></div><div class="card"><h3>Pending recipients</h3><div id="remPending"></div><button id="remSendBtn" class="btn primary" onclick="sendReminder()">Send reminder email</button><div id="remMsg"></div></div></div></section>
+      <section id="users" class="hide"><div class="card"><h3>Create User ID</h3><p class="muted small" style="margin-top:-4px">Admin only. Users sign in with SAP number and password — no Google account is required.</p>
+        <div class="form-stack two-col">
+          <label>SAP Number<input id="uSap" placeholder="e.g. 88000999"></label>
+          <label>Name<input id="uName" placeholder="Full name"></label>
+          <label>Email ID<input id="uEmail" placeholder="name@company.com"></label>
+          <label>Designation<input id="uDesignation" placeholder="e.g. Technician"></label>
+          <label>Role<select id="uRole"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
+          <label>Initial password (min 8 characters)<input id="uPassword" type="password"></label>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px"><button class="btn primary" type="button" onclick="createUser()">Create User ID</button><span id="uMsg"></span></div>
+      </div>
+      <div class="card"><div class="card-head"><h3>Existing User IDs</h3><span class="pill" id="uCount">0 users</span></div>
+        <table class="table"><thead><tr><th>SAP No.</th><th>Name</th><th>Email ID</th><th>Role</th><th>Reset password</th></tr></thead><tbody id="uRows"></tbody></table>
+      </div></section>
     </div></div></div>
 <div id="pdfModal" class="pdf-modal hide" onclick="if(event.target===this) closePdf()">
   <div class="pdf-box">
@@ -171,7 +190,7 @@
       <div class="muted small" style="margin-bottom:6px">Translated/read text (select language, then click Read & Listen or Show Text):</div>
       <div id="readerText" style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:#1f2937"></div>
     </div>
-    <iframe id="pdfFrame" class="pdf-frame" title="Tech Circular PDF"></iframe>
+    <div id="pdfViewer" class="pdf-viewer" title="Tech Circular PDF"><div class="muted" style="color:#e5e9f0;padding:24px">Loading PDF...</div></div>
     <div id="pdfAckBar" class="hide" style="padding:12px 16px;border-top:1px solid var(--line);background:#f8fafc;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
       <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#1f2937;max-width:820px;cursor:pointer">
         <input id="pdfAckCheck" type="checkbox" style="width:18px;height:18px;margin-top:2px;flex:0 0 auto" onchange="onAckChange()">
@@ -208,6 +227,9 @@ let reminderRequest = 0;
 let viewerRequest = 0;
 let pdfOpenState = null;
 let pdfTimer = null;
+let pdfCache = {};
+let pdfRenderToken = 0;
+let pdfBlobUrl = '';
 let speechKeepAlive = null;
 let speechStartTimer = null;
 
@@ -342,19 +364,19 @@ async function forgotPassword(){
     speak('One time password has been sent to your registered email address. Please check your email and login.');
   } catch(e){ msg($('loginMsg'), e.message); }
 }
-function logout(){ token=''; current=null; localStorage.removeItem('cm_token'); showLogin(); $('sap').value=''; $('password').value=''; }
+function logout(){ token=''; current=null; localStorage.removeItem('cm_token'); clearPdfCache(); showLogin(); $('sap').value=''; $('password').value=''; }
 
 async function entered(){
   if(!current){ showLogin(); return; }
   $('loginScreen').classList.add('hide'); $('passwordScreen').classList.add('hide'); $('appScreen').classList.remove('hide');
   $('userName').textContent=current.name; $('userSap').textContent='SAP '+current.sap;
   const badge=$('roleBadge'); badge.textContent=current.role.toUpperCase(); badge.className='role-badge '+current.role;
-  $('nav-reminder').classList.toggle('hide', current.role!=='admin');
-  $('nav-viewers').classList.toggle('hide', current.role!=='admin');
-  $('circularMetaCard').classList.toggle('hide', current.role!=='admin');
-  const cuc = $('circularUploadCard'); if(cuc) cuc.classList.toggle('hide', current.role!=='admin');
-  $('queryFormCard').classList.toggle('hide', current.role!=='admin' ? false : false);
-  document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers') ? current.role!=='admin' : false; btn.classList.toggle('hide', hide); });
+  const isAdmin = current.role === 'admin';
+  ['nav-reminder','nav-viewers','nav-users'].forEach(id => { const el = $(id); if(el) el.classList.toggle('hide', !isAdmin); });
+  $('circularMetaCard').classList.toggle('hide', !isAdmin);
+  const cuc = $('circularUploadCard'); if(cuc) cuc.classList.toggle('hide', !isAdmin);
+  $('queryFormCard').classList.toggle('hide', false);
+  document.querySelectorAll('.mobile-tab').forEach(btn=>{ const v=btn.dataset.screen; const hide=(v==='reminder'||v==='viewers'||v==='users') ? !isAdmin : false; btn.classList.toggle('hide', hide); });
   $('welcome').textContent='Welcome, '+current.name;
   $('status').innerHTML = '<span class="hint"><span class="wait-spin"></span> Update in progress... Please wait while latest data is being loaded.</span>';
   speak('Please wait. Dashboard is loading.');
@@ -393,19 +415,21 @@ function goBackTab(){
   if(navHistory.length > 1){ navHistory.pop(); show(navHistory[navHistory.length-1], null, true); }
   else { show('dashboard', null, true); }
 }
+const SCREENS = ['dashboard','circular','viewers','documents','query','reminder','users'];
 function show(screen, circularId, fromBack){
-  ['dashboard','circular','viewers','documents','query','reminder'].forEach(s=>$(s).classList.add('hide'));
+  SCREENS.forEach(s=>$(s).classList.add('hide'));
   $(screen).classList.remove('hide');
   currentScreen = screen;
-  const titles={dashboard:'Dashboard',circular:'Tech Circular',viewers:'Circular Viewers',documents:'Library',query:'Queries',reminder:'Send Reminder'};
+  const titles={dashboard:'Dashboard',circular:'Tech Circular',viewers:'Circular Viewers',documents:'Library',query:'Queries',reminder:'Send Reminder',users:'User IDs'};
   $('pageTitle').textContent=titles[screen]; $('crumb').textContent=titles[screen];
-  ['dashboard','circular','viewers','documents','query','reminder'].forEach(s=>$('nav-'+s).classList.remove('active'));
+  SCREENS.forEach(s=>$('nav-'+s).classList.remove('active'));
   if($('nav-'+screen)) $('nav-'+screen).classList.add('active');
   document.querySelectorAll('.mobile-tab').forEach(btn=>btn.classList.toggle('active', btn.dataset.screen===screen));
   if(!fromBack){ if(navHistory[navHistory.length-1] !== screen) navHistory.push(screen); }
   const nav=$('mainNav'); if(nav && window.innerWidth <= 900) nav.classList.remove('open');
   if(window.innerWidth <= 900) setMobileView('content');
   if(screen==='viewers' && current.role==='admin') loadViewers(circularId || '');
+  if(screen==='users' && current.role==='admin') loadUsers();
 }
 
 function isReadSignedStatus(status, row){
@@ -473,17 +497,69 @@ async function deleteCircular(id){
   }
 }
 
+async function getPdfBytes(c){
+  if(pdfCache[c.id] && pdfCache[c.id].bytes) return pdfCache[c.id];
+  const data = await api('getCircularPdf', {circular_id: c.id});
+  if(!data.base64) throw new Error('No PDF data returned for this circular.');
+  const bytes = b64ToUint8(data.base64);
+  const mime = data.mime_type || 'application/pdf';
+  const blob = new Blob([bytes], {type: mime});
+  const entry = { bytes: bytes, blob: blob, mime: mime, blobUrl: URL.createObjectURL(blob), file_name: data.file_name || (c.subject + '.pdf') };
+  pdfCache[c.id] = entry;
+  return entry;
+}
+
+function clearPdfCache(){
+  Object.keys(pdfCache).forEach(k => { try{ URL.revokeObjectURL(pdfCache[k].blobUrl); }catch(e){} });
+  pdfCache = {};
+  pdfBlobUrl = '';
+}
+
+function showPdfError(text){
+  const viewer = $('pdfViewer');
+  if(viewer) viewer.innerHTML = `<div style="max-width:640px;background:#fff;border-radius:10px;padding:20px;margin:auto"><b>Could not display this circular</b><div class="muted small" style="margin-top:8px">${esc(text)}</div></div>`;
+}
+
+async function renderPdfInModal(entry){
+  const viewer = $('pdfViewer');
+  const token = ++pdfRenderToken;
+  viewer.innerHTML = '<div style="color:#e5e9f0;padding:24px">Loading PDF pages...</div>';
+  try {
+    if(!window.pdfjsLib) throw new Error('PDF viewer library did not load.');
+    const pdfjsLib = window.pdfjsLib;
+    if(pdfjsLib.GlobalWorkerOptions) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({data: new Uint8Array(entry.bytes)}).promise;
+    for(let p=1; p<=pdf.numPages; p++){
+      if(token !== pdfRenderToken) return;
+      const page = await pdf.getPage(p);
+      const base = page.getViewport({scale:1});
+      const scale = Math.min(2, Math.max(1, (viewer.clientWidth - 36) / base.width));
+      const viewport = page.getViewport({scale});
+      const wrap = document.createElement('div'); wrap.className = 'pdf-page';
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      wrap.appendChild(canvas);
+      viewer.appendChild(wrap);
+      await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
+    }
+  } catch(e){
+    if(token !== pdfRenderToken) return;
+    // Fallback: browser's built-in PDF viewer using the local Blob URL (no Google account needed).
+    viewer.innerHTML = '';
+    const f = document.createElement('iframe');
+    f.src = entry.blobUrl;
+    f.title = 'Tech Circular PDF';
+    viewer.appendChild(f);
+  }
+}
+
 async function openCirc(id){
   const c=circulars.find(x=>x.id===id);
   if(!c) return;
-  if(!c.pdf_url){
-    alert('No PDF found for this circular.\n\nSave the PDF in the Google Drive folder named "Tech Circular" with a filename matching the circular subject.');
-    return;
-  }
-  const preview = c.pdf_preview_url || (c.pdf_file_id ? 'https://drive.google.com/file/d/'+c.pdf_file_id+'/preview' : c.pdf_url);
-  $('pdfTitle').textContent = c.sl + '. ' + c.subject;
-  $('pdfFrame').src = preview;
-  $('pdfOpen').href = c.pdf_url;
+  $('pdfTitle').textContent = (c.sl ? c.sl + '. ' : '') + c.subject;
+  $('pdfViewer').innerHTML = '<div style="color:#e5e9f0;padding:24px">Loading circular... Please wait.</div>';
+  $('pdfOpen').href = '#';
   $('pdfModal').classList.remove('hide');
 
   if(pdfTimer){ clearInterval(pdfTimer); pdfTimer = null; }
@@ -501,6 +577,15 @@ async function openCirc(id){
   $('pdfReadStatus').innerHTML = isViewer
     ? 'Please scroll to the end, tick the self-declaration checkbox, and click <b>Confirm Read, Understood &amp; Sign</b> to record your response.'
     : 'Preview mode.';
+
+  try {
+    const entry = await getPdfBytes(c);
+    pdfBlobUrl = entry.blobUrl;
+    $('pdfOpen').href = entry.blobUrl;
+    await renderPdfInModal(entry);
+  } catch(e){
+    showPdfError(e.message || 'Could not load the PDF.');
+  }
 
   // Viewer counting is based on explicit checkbox acknowledgement only (no time-based auto mark).
 }
@@ -549,22 +634,22 @@ function b64ToUint8(b64){
   return out;
 }
 
-async function extractPdfText(base64){
+async function extractPdfText(input){
   if(!window.pdfjsLib) throw new Error('PDF reader library (pdf.js) did not load. Check internet/CDN access.');
   const pdfjsLib = window.pdfjsLib;
   if(pdfjsLib.GlobalWorkerOptions){
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   }
-  const data = b64ToUint8(base64);
+  const data = (input instanceof Uint8Array) ? input : b64ToUint8(input);
   const signature = String.fromCharCode.apply(null, Array.from(data.subarray(0,5)));
   if(signature !== '%PDF-') throw new Error('The file returned for reading is not a valid PDF (got "' + signature + '"). Please re-upload the PDF.');
   let pdf;
   try {
-    pdf = await pdfjsLib.getDocument({data}).promise;
+    pdf = await pdfjsLib.getDocument({data: new Uint8Array(data)}).promise;
   } catch(e1) {
     // Fallback for environments where the pdf.js worker fails to load
     try {
-      pdf = await pdfjsLib.getDocument({data, disableWorker: true}).promise;
+      pdf = await pdfjsLib.getDocument({data: new Uint8Array(data), disableWorker: true}).promise;
     } catch(e2) {
       const m1 = e1 && e1.message ? e1.message : String(e1);
       const m2 = e2 && e2.message ? e2.message : String(e2);
@@ -666,11 +751,9 @@ async function getCircularReadText(c, lang){
   let fetchError = '';
   let extractError = '';
   try {
-    const data = await api('getCircularPdf', {circular_id: c.id});
+    const entry = await getPdfBytes(c);
     try {
-      if(data.text) bodyText = String(data.text);
-      else if(data.base64) bodyText = await extractPdfText(data.base64);
-      else { extractFailed = true; extractError = 'No PDF data returned by server.'; }
+      bodyText = await extractPdfText(entry.bytes);
     } catch(e){
       extractFailed = true;
       extractError = (e && e.message) ? e.message : String(e);
@@ -742,8 +825,9 @@ async function closePdf(){
   const state = pdfOpenState;
   if(pdfTimer){ clearInterval(pdfTimer); pdfTimer = null; }
   pdfOpenState = null;
+  pdfRenderToken++;
   $('pdfModal').classList.add('hide');
-  $('pdfFrame').src = '';
+  const viewer = $('pdfViewer'); if(viewer) viewer.innerHTML = '';
   const rt = $('readerText'); if(rt) rt.textContent = '';
   const rw = $('readerTextWrap'); if(rw) rw.classList.add('hide');
   const rm = $('readerMsg'); if(rm) rm.textContent = '';
@@ -841,7 +925,13 @@ async function saveViewersReport(){
   try {
     const data = await api('saveViewersReport',{circular_id:id});
     msg($('viewerMsg'), data.message || 'Viewer report saved to Google Drive.', 'ok');
-    if(data.file_url) $('viewerMsg').innerHTML += ` <a href="${esc(data.file_url)}" target="_blank" rel="noopener">Open report</a>`;
+    if(data.csv){
+      const url = URL.createObjectURL(new Blob([data.csv], {type:'text/csv;charset=utf-8;'}));
+      $('viewerMsg').innerHTML += ` <a href="${esc(url)}" download="${esc(data.filename || 'viewers.csv')}" target="_blank" rel="noopener">Open report</a>`;
+      setTimeout(()=>URL.revokeObjectURL(url), 60000);
+    } else if(data.file_url){
+      $('viewerMsg').innerHTML += ` <a href="${esc(data.file_url)}" target="_blank" rel="noopener">Open report</a>`;
+    }
   } catch(e){ msg($('viewerMsg'), e.message); }
 }
 
@@ -1020,11 +1110,9 @@ async function getCircularReadText(c, lang){
   let fetchError = '';
   let extractError = '';
   try {
-    const data = await api('getCircularPdf', {circular_id: c.id});
+    const entry = await getPdfBytes(c);
     try {
-      if(data.text) bodyText = String(data.text);
-      else if(data.base64) bodyText = await extractPdfText(data.base64);
-      else { extractFailed = true; extractError = 'No PDF data returned by server.'; }
+      bodyText = await extractPdfText(entry.bytes);
     } catch(e){
       extractFailed = true;
       extractError = (e && e.message) ? e.message : String(e);
@@ -1345,6 +1433,47 @@ async function sendReminder(){
   }
   catch(e){ msg($('remMsg'), e.message); }
   finally { $('remSendBtn').disabled = false; }
+}
+
+async function loadUsers(){
+  if(!current || current.role!=='admin') return;
+  try {
+    const data = await api('listUsers');
+    const users = data.users || [];
+    $('uCount').textContent = users.length + ' users';
+    $('uRows').innerHTML = users.length ? users.map(u =>
+      `<tr><td>${esc(u.sap)}</td><td>${esc(u.name)}</td><td>${esc(u.email||'')}</td><td><span class="pill ${u.role==='admin'?'success':''}">${esc(u.role.toUpperCase())}</span></td><td><button class="btn small" type="button" onclick="resetUserPassword('${esc(u.sap)}')">Reset password</button></td></tr>`
+    ).join('') : '<tr><td colspan="5" class="muted">No user IDs found.</td></tr>';
+  } catch(e){ msg($('uMsg'), e.message); }
+}
+
+async function createUser(){
+  const body = {
+    sap: $('uSap').value.trim(), name: $('uName').value.trim(), email: $('uEmail').value.trim(),
+    designation: $('uDesignation').value.trim(), role: $('uRole').value, password: $('uPassword').value
+  };
+  if(!/^\d{6,}$/.test(body.sap)){ msg($('uMsg'),'Enter the complete SAP number.'); $('uSap').focus(); return; }
+  if(!body.name){ msg($('uMsg'),'Enter the name.'); $('uName').focus(); return; }
+  if(body.password.length < 8){ msg($('uMsg'),'Password must be at least 8 characters.'); $('uPassword').focus(); return; }
+  try {
+    const data = await api('createUser', body);
+    ['uSap','uName','uEmail','uDesignation','uPassword'].forEach(id=>$(id).value='');
+    msg($('uMsg'), data.message || 'User ID created.', 'ok');
+    speak('User ID created.');
+    await loadUsers();
+    await refreshAll().catch(()=>{});
+  } catch(e){ msg($('uMsg'), e.message); }
+}
+
+async function resetUserPassword(sap){
+  const pw = prompt('Enter the new password for SAP ' + sap + ' (minimum 8 characters):');
+  if(pw === null) return;
+  if(pw.length < 8){ alert('Password must be at least 8 characters.'); return; }
+  try {
+    const data = await api('resetUserPassword', {sap, password: pw});
+    msg($('uMsg'), data.message || 'Password reset.', 'ok');
+    await loadUsers();
+  } catch(e){ msg($('uMsg'), e.message); }
 }
 
 function printReport(){
